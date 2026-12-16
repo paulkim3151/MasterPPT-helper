@@ -17,6 +17,10 @@ namespace MasterPptHelper
                 v.ShowDocuments(new List<Document>{doc});
                 v.LoadPages(1,tagged);
                 var picker=(ComboBox)v.Window.FindName("Language");
+                var label=(TextBlock)v.Window.FindName("LanguageLabel");
+                Check(label.Text=="가사 언어" && AutomationProperties.GetLabeledBy(picker)==label &&
+                    ((string)picker.ToolTip).Contains("송출 중인 PowerPoint 화면에는 영향을 주지 않습니다."),
+                    "Korean lyric language label and operator-only tooltip");
                 var parts=(WrapPanel)v.Window.FindName("Parts");
                 var board=(ListBox)v.Window.FindName("Board");
                 var nav=(ListBox)v.Window.FindName("Nav");
@@ -61,7 +65,9 @@ namespace MasterPptHelper
                 Check(tip.EndsWith("Updated verse") && tip==AutomationProperties.GetName(card()),"card tooltip and accessible name follow edit");
                 Click(v,"UiLang");Pump(60);
                 Check((string)first().ToolTip=="Updated verse" && (string)((Button)parts.Children[1]).ToolTip=="Translation unavailable" &&
-                    navTip().Contains("Live") && (string)picker.ToolTip=="Operator lyric language","UI translation independent of lyric language");
+                    navTip().Contains("Live") && label.Text=="Lyric language" &&
+                    ((string)picker.ToolTip).Contains("does not change the PowerPoint slide show"),
+                    "UI translation independent of lyric language");
                 v.ShowPlayback(1,OnAir(m.Deck,1,1,3));Pump(60);
                 picker.SelectedIndex=0;Pump(60);
                 Check(synced() && (string)first().ToolTip=="한글 가사" && ((string)card().ToolTip).EndsWith("한글 가사") &&
@@ -99,6 +105,8 @@ namespace MasterPptHelper
                 v.ApplyChange(1,untagged);
                 Check(parts.Children.Count==1 && synced(),"obsolete part tooltip removed after tag deletion");
                 v.ShowDocuments(new List<Document>());
+                Check(label.Visibility==Visibility.Collapsed && picker.Visibility==Visibility.Collapsed,
+                    "lyric language label hidden with picker on disconnect");
                 Check(docs.ToolTip==null && parts.Children.Count==0,"disconnect removes document and part tooltips");
             } finally {v.Window.Close();}
         }

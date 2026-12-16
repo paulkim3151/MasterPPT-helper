@@ -129,7 +129,7 @@ namespace MasterPptHelper
                 var issues=new List<string>();
                 if(v.Window.MinWidth>width || v.Window.MinHeight>height)issues.Add("window minimum");
                 foreach(var name in new[]{"Documents","StartStop","Search","SearchGo","UiLang","SidebarSplitter","Black","Next","Prev",
-                    "Add","First","Opening","Language","ZoomIn","ZoomOut","CancelCue","ReturnLive","Board","LiveBox"}) {
+                    "Add","First","Opening","LanguageLabel","Language","ZoomIn","ZoomOut","CancelCue","ReturnLive","Board","LiveBox"}) {
                     if(!InFrame(root,(FrameworkElement)v.Window.FindName(name)))issues.Add(name);
                 }
                 var board=(ListBox)v.Window.FindName("Board");

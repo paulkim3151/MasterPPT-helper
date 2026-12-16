@@ -53,8 +53,16 @@ namespace MasterPptHelper
                 JsonFile.Write(path,settings);
                 Render(v,"sidebar-small",853,392);
                 Check(column.ActualWidth==233 && settings.SidebarWidth==344,"small window clamps without replacing preference");
-                foreach(var name in new[]{"SidebarSplitter","Opening","Language","ZoomIn","Black","Board"})
+                foreach(var name in new[]{"SidebarSplitter","Opening","LanguageLabel","Language","ZoomIn","Black","Board"})
                     Check(InFrame(root,(FrameworkElement)v.Window.FindName(name)),name+" fits at small size");
+                Click(v,"UiLang");
+                Render(v,"sidebar-small-en",853,392);
+                var opening=(Button)v.Window.FindName("Opening");
+                var label=(TextBlock)v.Window.FindName("LanguageLabel");
+                Check(InFrame(root,opening) && InFrame(root,label) &&
+                    opening.TranslatePoint(new Point(opening.ActualWidth,0),label).X<=-5,
+                    "English lyric language label clears song actions at maximum sidebar width");
+                Click(v,"UiLang");
                 Render(v,"sidebar-restored",1400,750);
                 Check(column.ActualWidth==344,"custom width restored on expanding window");
                 DragSidebar(splitter,-2000);

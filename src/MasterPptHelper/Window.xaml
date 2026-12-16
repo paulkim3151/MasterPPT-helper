@@ -305,9 +305,14 @@
       <Button x:Name="Black" Height="43" Background="#06090F" BorderBrush="#495667"/>
      </StackPanel>
     </Grid>
-    <DockPanel DockPanel.Dock="Top" Margin="5,2,8,8">
+    <DockPanel x:Name="BoardToolbar" DockPanel.Dock="Top" Margin="5,2,8,8">
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-      <ComboBox x:Name="Language" Width="156" Margin="4,0,9,0"/>
+      <TextBlock x:Name="LanguageLabel" Foreground="#C2CEDC" FontWeight="SemiBold" FontSize="13"
+                 Margin="0,0,5,0" VerticalAlignment="Center" Visibility="{Binding Visibility,ElementName=Language}"/>
+      <ComboBox x:Name="Language" Margin="4,0,9,0"
+                AutomationProperties.LabeledBy="{Binding ElementName=LanguageLabel}"/>
+      <Border Width="1" Height="21" Background="#334155" Margin="4,0,13,0" VerticalAlignment="Center"
+              Visibility="{Binding Visibility,ElementName=Language}"/>
       <Button x:Name="ZoomOut" Width="34" Height="35" Padding="0" FontSize="18" Content="−"/>
       <TextBlock x:Name="ZoomLabel" Width="53" TextAlignment="Center" VerticalAlignment="Center" FontSize="13"/>
       <Button x:Name="ZoomIn" Width="34" Height="35" Padding="0" FontSize="17" Content="+"/>

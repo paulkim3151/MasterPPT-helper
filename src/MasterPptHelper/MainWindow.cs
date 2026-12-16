@@ -77,6 +77,10 @@ namespace MasterPptHelper
                 Get<StackPanel>("Empty").Margin=new Thickness(0,0,0,compact?0:80);
                 Visible("Brand",width>=950);
             };
+            Get<DockPanel>("BoardToolbar").SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
+                // Reserve space for the song actions, localized label and zoom controls.
+                language.Width=Math.Min(156,Math.Max(100,args.NewSize.Width-480));
+            };
             board.SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
                 if(args.WidthChanged){resize.Stop();resize.Start();}
                 else if(args.HeightChanged && !scrollPaused)Scroll();
@@ -140,7 +144,9 @@ namespace MasterPptHelper
             Btn("ZoomOut").ToolTip=T("카드 축소","Smaller cards");
             Btn("CancelCue").ToolTip=T("입력 또는 예약 취소","Cancel input or cue");
             Btn("Up").ToolTip=T("위로","Move up");Btn("Down").ToolTip=T("아래로","Move down");
-            language.ToolTip=T("운영 화면의 가사 언어","Operator lyric language");
+            Txt("LanguageLabel").Text=T("가사 언어","Lyric language");
+            language.ToolTip=T("운영 화면에 표시할 가사 언어를 선택합니다.\n송출 중인 PowerPoint 화면에는 영향을 주지 않습니다.",
+                "Choose the lyric language for the operator view.\nThis does not change the PowerPoint slide show.");
             Get<GridSplitter>("SidebarSplitter").ToolTip=T("드래그로 사이드바 너비 조절 · 더블클릭으로 기본 너비 복원",
                 "Drag to resize the sidebar. Double-click to restore the default width.");
             Txt("PickHint").Text=T("열린 PowerPoint 문서 선택","Select an open PowerPoint file");
