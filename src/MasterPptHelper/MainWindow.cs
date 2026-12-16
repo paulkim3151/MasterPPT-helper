@@ -93,7 +93,7 @@ namespace MasterPptHelper
             language.SelectionChanged+=delegate {
                 if(rendering || language.SelectedIndex<0 || language.SelectedIndex>=Model.Deck.Languages.Count)return;
                 Model.Settings.Language=Model.Deck.Languages[language.SelectedIndex].Id;
-                BuildRows();Scroll();SaveSettings();
+                BuildRows();UpdateParts();Scroll();SaveSettings();
             };
             docs.DropDownClosed+=delegate {FocusBoard();};
             language.DropDownClosed+=delegate {FocusBoard();};
@@ -153,7 +153,7 @@ namespace MasterPptHelper
             settingDocs=true;
             docs.ItemsSource=list;docs.SelectedItem=selected;
             docs.IsEnabled=list.Count>0 && !Model.Live.On;
-            docs.ToolTip=selected==null ? "" : selected.Path;
+            docs.ToolTip=selected==null ? null : selected.Path;
             settingDocs=false;
             if(Model.Target!=null && selected!=null && Model.Target.Key==selected.Key) Model.Target=selected;
             else if(selected!=null || Model.Target!=null) Select(selected);
@@ -165,7 +165,7 @@ namespace MasterPptHelper
             Model.Reset(target);
             scrollPaused=false;
             status=target==null?"offline":"loading";
-            docs.ToolTip=target==null?"":target.Path;
+            docs.ToolTip=target==null?null:target.Path;
             search.Clear();setIndex=-1;ClearMessage();
             Render();
             if(bridge!=null)bridge.Select(target==null?0:target.Key);
@@ -373,16 +373,7 @@ namespace MasterPptHelper
             Btn("Add").IsEnabled=known;
             Visible("First",known && s.FirstLyric>0);
             Visible("Opening",known && deck.At(s.Start).Blank);
-            var parts=Get<WrapPanel>("Parts");parts.Children.Clear();
-            if(known)foreach(var start in s.Parts) {
-                var p=start;
-                bool here=live.On && live.Index>=p.Number && live.Index<p.Number+p.PartTotal && active==s;
-                var button=new Button{Content=p.PartLabel(En,false)+"    "+p.Number, Margin=new Thickness(0,2,6,5),
-                    Padding=new Thickness(10,5,10,5),FontSize=13,Foreground=Color(here?"#72EDC0":"#BED0EA"),
-                    Background=Color(here?"#15382F":"#202A3B"),ToolTip=m.Caption(p)};
-                button.Click+=delegate {FocusBoard();Choose(p);};
-                parts.Children.Add(button);
-            }
+            UpdateParts();
             var cue=deck.Find(m.CueId);
             Visible("CueBox",m.Digits!="" || cue!=null);
             Txt("CueText").Text=m.Digits!=""?m.Digits+T("     Enter로 이동","     Enter to go"):
@@ -391,6 +382,35 @@ namespace MasterPptHelper
             if(numberWarning && deck.At(typed)!=null)ClearMessage();
             foreach(var row in rows) foreach(var card in row.Cards)card.SetState(m,typed);
             Footer();
+        }
+
+        void UpdateParts()
+        {
+            var parts=Get<WrapPanel>("Parts");
+            var song=Model.FocusSong;
+            if(song==null || !song.Known) {parts.Children.Clear();return;}
+
+            // Keep the hovered button alive across language, text and playback updates.
+            if(!parts.Children.Cast<Button>().Select(b=>(int)b.Tag).SequenceEqual(song.Parts.Select(p=>p.Id))) {
+                parts.Children.Clear();
+                foreach(var slide in song.Parts) {
+                    var button=new Button{Tag=slide.Id,Margin=new Thickness(0,2,6,5),
+                        Padding=new Thickness(10,5,10,5),FontSize=13};
+                    button.Click+=delegate {FocusBoard();Choose(Model.Deck.Find((int)button.Tag));};
+                    parts.Children.Add(button);
+                }
+            }
+            var live=Model.Live;
+            bool active=live.On && Model.LiveSong==song;
+            for(int i=0;i<song.Parts.Count;i++) {
+                var p=song.Parts[i];
+                var button=(Button)parts.Children[i];
+                bool here=active && live.Index>=p.Number && live.Index<p.Number+p.PartTotal;
+                button.Content=p.PartLabel(En,false)+"    "+p.Number;
+                button.Foreground=Color(here?"#72EDC0":"#BED0EA");
+                button.Background=Color(here?"#15382F":"#202A3B");
+                button.ToolTip=Model.Caption(p);
+            }
         }
     }
 }

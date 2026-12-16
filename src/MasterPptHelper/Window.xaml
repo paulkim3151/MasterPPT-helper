@@ -199,7 +199,7 @@
      <TextBlock x:Name="Brand" Text="MasterPPT Helper" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18" Margin="10,0,0,0"/>
     </StackPanel>
     <Grid Grid.Column="1">
-     <ComboBox x:Name="Documents" DisplayMemberPath="Name">
+     <ComboBox x:Name="Documents" DisplayMemberPath="Name" ToolTipService.ShowOnDisabled="True">
       <ComboBox.ItemContainerStyle>
        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
         <Setter Property="ToolTip" Value="{Binding Path}"/>

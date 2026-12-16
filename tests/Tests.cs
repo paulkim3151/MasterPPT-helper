@@ -205,6 +205,7 @@ namespace MasterPptHelper
                 VerifyModel(new Deck(a),true);
                 VerifyModel(new Deck(PptxReader.Read(args[1])),false);
                 DegradedMode();
+                TooltipTests(a);
                 ScrollTests(a);
                 Screens(a);
                 app.Shutdown();
