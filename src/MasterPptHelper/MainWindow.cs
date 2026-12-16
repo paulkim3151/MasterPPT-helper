@@ -25,6 +25,9 @@ namespace MasterPptHelper
         readonly ListBox nav,board;
         readonly TextBox search;
         readonly ObservableCollection<CardRow> rows=new ObservableCollection<CardRow>();
+        int[] rowByNumber=new int[1];
+        int scrollVersion;
+        bool scrollPaused;
         readonly DispatcherTimer resize,toast;
         bool rendering,listing,wasConnected,settingDocs,composing,saving;
         int tab,setIndex=-1,columns=5;
@@ -60,7 +63,7 @@ namespace MasterPptHelper
             nav=Get<ListBox>("Nav");board=Get<ListBox>("Board");search=Get<TextBox>("Search");
             board.ItemsSource=rows;
             resize=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(90)};
-            resize.Tick+=delegate {resize.Stop();BuildRows();Scroll(Model.FocusNumber);};
+            resize.Tick+=delegate {resize.Stop();BuildRows();Scroll();};
             toast=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
             toast.Tick+=delegate {toast.Stop();toastText="";Footer();};
             Get<Grid>("Root").SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
@@ -75,6 +78,7 @@ namespace MasterPptHelper
             };
             board.SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
                 if(args.WidthChanged){resize.Stop();resize.Start();}
+                else if(args.HeightChanged && !scrollPaused)Scroll();
             };
             if(connect) {
                 bridge=new PowerPointBridge(Window.Dispatcher);
@@ -88,7 +92,7 @@ namespace MasterPptHelper
             language.SelectionChanged+=delegate {
                 if(rendering || language.SelectedIndex<0 || language.SelectedIndex>=Model.Deck.Languages.Count)return;
                 Model.Settings.Language=Model.Deck.Languages[language.SelectedIndex].Id;
-                BuildRows();Scroll(Model.FocusNumber);SaveSettings();
+                BuildRows();Scroll();SaveSettings();
             };
             docs.DropDownClosed+=delegate {FocusBoard();};
             language.DropDownClosed+=delegate {FocusBoard();};
@@ -100,7 +104,7 @@ namespace MasterPptHelper
             BindCommands();
             Localize();
             ShowDocuments(new List<Document>());
-            Render(true);
+            Render();
         }
 
         void ApplySidebarWidth(double width)
@@ -158,10 +162,11 @@ namespace MasterPptHelper
         {
             wasConnected|=target!=null;
             Model.Reset(target);
+            scrollPaused=false;
             status=target==null?"offline":"loading";
             docs.ToolTip=target==null?"":target.Path;
             search.Clear();setIndex=-1;toastText="";
-            Render(true);
+            Render();
             if(bridge!=null)bridge.Select(target==null?0:target.Key);
         }
         bool Current(int key) {return Model.Target!=null && Model.Target.Key==key;}
@@ -169,9 +174,9 @@ namespace MasterPptHelper
         {
             if(!Current(key))return;
             if(status=="loading") status=pages.Any(s=>s.Pending)?"sync":"ready";
-            Model.Replace(new Deck(pages));Render(true);
+            Model.Replace(new Deck(pages));Render();
         }
-        void ApplyChange(int key,Slide s)
+        internal void ApplyChange(int key,Slide s)
         {
             if(!Current(key))return;
             var prior=Model.Deck.At(s.Number);
@@ -179,19 +184,27 @@ namespace MasterPptHelper
             var pages=Model.Deck.Slides.ToList();pages[s.Number-1]=s;
             int oldLang=Model.Language;
             var langs=Model.Deck.Languages;
+            var context=Model.LiveContext;
+            var before=Model.Deck.Group(s.Number);
             Model.Replace(new Deck(pages));
-            if(oldLang!=Model.Language || !langs.SequenceEqual(Model.Deck.Languages)) Render(false);
+            var after=Model.Deck.Group(s.Number);
+            if(before.Start!=after.Start || before.End!=after.End || before.Known!=after.Known ||
+                before.Title!=after.Title || before.Subtitle!=after.Subtitle || before.Id!=after.Id ||
+                oldLang!=Model.Language || !langs.SequenceEqual(Model.Deck.Languages)) Render();
             else {
-                int row=(s.Number-1)/columns;
-                if(row>=0 && row<rows.Count) rows[row]=CardRow.Build(Model,row*columns+1,columns,board.ActualWidth);
-                if(prior.Section!=s.Section || prior.SongId!=s.SongId || Model.Query!="" || tab==1) UpdateNavigation();
+                int row=rowByNumber[s.Number];
+                rows[row]=CardRow.Build(Model,rows[row].Cards[0].Number,columns,board.ActualWidth);
+                bool switched=context!=null && Model.LiveContext!=null && context.Id!=Model.LiveContext.Id;
+                if(switched || Model.Query!="" || tab==1) UpdateNavigation();
                 UpdateStatus();
+                if(switched && Model.Follow && !scrollPaused)Scroll();
             }
         }
         internal void ShowPlayback(int key,LiveState state)
         {
             if(!Current(key))return;
             if(state.On && !Model.Live.On) {toast.Stop();toastText="";}
+            if(state.Session!=Model.Live.Session)scrollPaused=false;
             Model.Confirm(state);
             if(Model.Follow && tab==1 && Model.FocusSong!=null && Model.Settings.Setlist.Count>0) {
                 var list=Model.Settings.Setlist;
@@ -199,7 +212,7 @@ namespace MasterPptHelper
                     setIndex=list.FindIndex(e=>e.Resolve(Model.Deck,Model.Target.Path)==Model.FocusSong);
             }
             UpdateStatus();UpdateNavigation();
-            if(Model.Follow && state.On)Scroll(Model.FocusNumber);
+            if(Model.Follow && state.On && !scrollPaused)Scroll();
         }
         void Notify(int key,string code)
         {
@@ -211,6 +224,7 @@ namespace MasterPptHelper
                 Message(T("선택한 장에서 시작할 수 없습니다. PowerPoint 편집 창을 확인하세요.",
                     "Cannot start from this slide. Check the PowerPoint editing window."));
             } else if(code=="failed" || code=="stale") {
+                Model.CancelMove();
                 Message(code=="failed"?T("PowerPoint 명령을 완료하지 못했습니다. 현재 쇼를 확인하세요.","Command failed. Check the current show."):
                     T("쇼 또는 슬라이드가 바뀌어 명령을 취소했습니다.","Show or slide changed. Command cancelled."));
             } else {status=code;UpdateStatus();}
@@ -233,40 +247,52 @@ namespace MasterPptHelper
                 "PowerPoint "+Model.Target.Version+"   ·   "+state+"   ·   "+Model.Deck.Slides.Count+T("장"," slides");
         }
 
-        void Render(bool scroll)
+        void Render()
         {
             rendering=true;
             language.ItemsSource=Model.Deck.Languages.Select(l=>l.Label(En)).ToList();
             language.SelectedIndex=Model.Deck.Languages.FindIndex(l=>l.Id==Model.Language);
             Visible("Language",language.Items.Count>0);
             rendering=false;BuildRows();UpdateNavigation();UpdateStatus();
-            if(scroll)Scroll(Model.FocusNumber);
+            Scroll();
         }
         void BuildRows()
         {
             columns=Model.Settings.Columns;
             Txt("ZoomLabel").Text=columns+T("열"," cols");
+            scrollVersion++;
             rows.Clear();
-            for(int n=1;n<=Model.Deck.Slides.Count;n+=columns) rows.Add(CardRow.Build(Model,n,columns,board.ActualWidth));
+            rowByNumber=new int[Model.Deck.Slides.Count+1];
+            for(int n=1;n<rowByNumber.Length;) {
+                var row=CardRow.Build(Model,n,columns,board.ActualWidth);
+                foreach(var card in row.Cards)rowByNumber[card.Number]=rows.Count;
+                rows.Add(row);
+                n+=row.Cards.Count;
+            }
         }
-        void Scroll(int number)
+        void Scroll()
         {
-            var index=(number-1)/columns;
-            if(index<0 || index>=rows.Count)return;
-            var row=rows[index];
-            board.ScrollIntoView(row);
-            // Keep the next line of lyrics visible as the presenter advances.
+            int number=Model.BoardNumber;
+            if(number<1 || number>=rowByNumber.Length)return;
+            int version=++scrollVersion;
             Window.Dispatcher.BeginInvoke(new Action(delegate {
-                if(index>=rows.Count || rows[index]!=row || !board.IsArrangeValid)return;
+                if(version!=scrollVersion)return;
                 var viewer=FindScroll(board);
-                if(viewer==null || viewer.ViewportHeight<=0 || row.Cards.Count==0)return;
-                double h=row.Cards[0].Height+14;
+                if(viewer==null || viewer.ViewportHeight<=0)return;
+                int index=rowByNumber[number];
+                // All rows use the same card height, including partially filled rows.
+                double h=viewer.ExtentHeight/rows.Count;
+                if(h<=0)return;
                 int room=Math.Max(1,(int)(viewer.ViewportHeight/h));
-                var item=board.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement;
-                if(item==null || room<2)return;
-                double y=item.TranslatePoint(new Point(0,0),board).Y;
-                if(y<0 || y+2*h>viewer.ViewportHeight)
-                    viewer.ScrollToVerticalOffset(Math.Max(0,viewer.VerticalOffset+y-h*(room-2)));
+                var song=Model.Deck.Group(number);
+                int top;
+                if(song.Known)
+                    top=CardRow.TopRow(rowByNumber[song.Start],rowByNumber[song.End],index,room);
+                else {
+                    if(index*h>=viewer.VerticalOffset && (index+1)*h<=viewer.VerticalOffset+viewer.ViewportHeight)return;
+                    top=Math.Max(0,index-(room-1)/2);
+                }
+                viewer.ScrollToVerticalOffset(top*h);
             }),DispatcherPriority.Loaded);
         }
         static ScrollViewer FindScroll(DependencyObject element)
@@ -324,14 +350,14 @@ namespace MasterPptHelper
             string translated=known ? (En?s.Title:s.Subtitle) : "";
             Txt("Subheading").Text=has ? (translated!="" ? translated+"   /   " : "") + (known?s.Range:"1 – "+deck.Slides.Count)+T("장"," slides") :
                 T("문서 연결 후 가사 카드가 표시됩니다.","Lyric cards appear once connected.");
-            var active=deck.Group(live.Index);
+            var active=m.LiveSong;
             var current=deck.Find(live.SlideId);
             var badge=Get<Border>("LiveBox");
             badge.Background=Color(live.Black?"#382E22":live.On?"#11352D":"#1F2A3B");
             badge.BorderBrush=Color(live.Black?"#A47738":live.On?"#2F7863":"#374357");
             Txt("LiveText").Text=live.On?(live.Black?T("블랙","Black"):T("●  송출 중","●  Live"))+"   "+(live.Index>0?live.Index.ToString():"–"):T("쇼 대기","Standby");
             Txt("LiveText").Foreground=Color(live.Black?"#FFD28B":live.On?"#67EAB9":"#B3C4DA");
-            string part=current==null?"":current.PartLabel(En,true);
+            string part=current==null?"":current.Blank?T("빈 장","Blank"):current.PartLabel(En,true);
             string detail=active==null?"":active.Display(En);
             Txt("LiveDetail").Text=!live.On && has ? T(m.FocusNumber+"번부터 시작","Start at slide "+m.FocusNumber) :
                 (part!=""?part+"   ":"")+detail;

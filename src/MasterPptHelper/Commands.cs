@@ -39,15 +39,15 @@ namespace MasterPptHelper
                 SaveSettings();
             };
             Click("Refresh",Refresh);Click("Retry",Refresh);
-            Click("UiLang",delegate {Model.Settings.English=!En;toastText=""; Localize();Render(true);SaveSettings();});
+            Click("UiLang",delegate {Model.Settings.English=!En;toastText=""; Localize();Render();SaveSettings();});
             Click("StartStop",delegate {Dispatch(Model.Make(Model.Live.On?ActionKind.Stop:ActionKind.Start));});
             Click("Prev",()=>Step(-1));Click("Next",()=>Step(1));Click("Black",()=>Dispatch(Model.Toggle()));
             Click("CancelCue",delegate {Model.Digits="";Model.ClearCue();UpdateStatus();});
             Click("ZoomIn",()=>Zoom(-1));Click("ZoomOut",()=>Zoom(1));
             Click("ReturnLive",delegate {
-                Model.Follow=true;Model.Digits="";
+                scrollPaused=false;Model.Follow=true;Model.Digits="";
                 var active=Model.Deck.Find(Model.Live.SlideId);
-                if(active!=null) {Model.FocusNumber=active.Number;Scroll(active.Number);}
+                if(active!=null) {Model.FocusNumber=active.Number;Scroll();}
                 UpdateNavigation();UpdateStatus();
             });
             Click("First",delegate {if(Model.FocusSong!=null) Choose(Model.Deck.At(Model.FocusSong.FirstLyric));});
@@ -67,6 +67,10 @@ namespace MasterPptHelper
                     Zoom(e.Delta>0?-1:1);e.Handled=true;
                 }
             };
+            board.PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e) {
+                if(Keyboard.Modifiers==ModifierKeys.None)PauseScroll();
+            };
+            board.AddHandler(ScrollBar.ScrollEvent,new ScrollEventHandler(delegate {PauseScroll();}),true);
             board.AddHandler(ButtonBase.ClickEvent,new RoutedEventHandler(delegate(object sender,RoutedEventArgs e) {
                 var button=e.OriginalSource as Button;
                 var card=button==null?null:button.Tag as Card;
@@ -132,7 +136,7 @@ namespace MasterPptHelper
                             Description=T("연결 확인 필요","Check link"),Accent="#FFC187"});
                         continue;
                     }
-                    bool live=Model.Live.On && g==deck.Group(Model.Live.Index);
+                    bool live=Model.Live.On && g==Model.LiveSong;
                     if(!set && Model.FocusSong==g)pick=i;
                     items.Add(new NavItem{Order=i,Number=g.Start,Badge=(i+1).ToString("00"),Title=g.Display(En),
                         Description=g.Range+T("장"," slides")+(live?(Model.Live.Black?T("    블랙","    Black"):T("    송출 중","    Live")):""),
@@ -141,9 +145,15 @@ namespace MasterPptHelper
                 if(set)pick=setIndex;
             }
             int before=nav.SelectedIndex;
-            nav.ItemsSource=items;
+            // Changing ItemsSource clears the selection and resets the virtualized
+            // viewport. Playback usually changes only the old and new live labels.
+            var current=nav.ItemsSource as List<NavItem>;
+            if(current!=null && current.Count==items.Count && current.Zip(items,(a,b)=>
+                a.Number==b.Number && a.Order==b.Order && a.Badge==b.Badge && a.Title==b.Title).All(same=>same)) {
+                for(int i=0;i<items.Count;i++)current[i].UpdateStatus(items[i]);
+            } else nav.ItemsSource=items;
             if(searching && before>=0 && before<items.Count && items[before].Number==Model.FocusNumber) pick=before;
-            if(pick>=0 && pick<items.Count)nav.SelectedIndex=pick;
+            nav.SelectedIndex=pick>=0 && pick<items.Count?pick:-1;
             if(pick>=0 && nav.SelectedItem!=null && (!searching && Model.Follow || set))nav.ScrollIntoView(nav.SelectedItem);
             Btn("Up").IsEnabled=setIndex>0;
             Btn("Down").IsEnabled=setIndex>=0 && setIndex+1<setlist.Count;
@@ -166,8 +176,8 @@ namespace MasterPptHelper
                 Btn("Remove").IsEnabled=true;
             }
             if(item.Number<=0)return;
-            Model.FocusNumber=item.Number;Model.Follow=false;Model.Digits="";
-            Scroll(item.Number);UpdateStatus();
+            scrollPaused=false;Model.FocusNumber=item.Number;Model.Follow=false;Model.Digits="";
+            Scroll();UpdateStatus();
             if(bridge!=null)bridge.Prioritize(item.Number);
         }
         void AddSong()
@@ -215,23 +225,34 @@ namespace MasterPptHelper
         {
             int n=Math.Max(2,Math.Min(10,Model.Settings.Columns+delta));
             if(n==Model.Settings.Columns)return;
-            Model.Settings.Columns=n;BuildRows();Scroll(Model.FocusNumber);UpdateStatus();SaveSettings();
+            Model.Settings.Columns=n;BuildRows();Scroll();UpdateStatus();SaveSettings();
         }
         internal void Choose(Slide s,bool numeric=false)
         {
             if(s==null || s.Id==0) {Message(T("슬라이드 번호를 확인하세요.","Check the slide number."));return;}
+            scrollPaused=false;
             Dispatch(Model.Choose(s,numeric));
+            if(Model.Live.On && Model.Follow && Model.Live.SlideId==s.Id)Scroll();
             if(bridge!=null)bridge.Prioritize(s.Number);
         }
         void Step(int delta)
         {
-            Model.Digits="";
+            scrollPaused=false;Model.Digits="";
             Dispatch(Model.Step(delta));
+        }
+        void PauseScroll()
+        {
+            if(!Model.Live.On)return;
+            scrollPaused=true;
+            scrollVersion++;
         }
         void Dispatch(Request request)
         {
             if(request!=null && bridge!=null) bridge.Command(request);
-            if(request==null)Scroll(Model.FocusNumber);
+            // A jump to a different slide will redraw on PowerPoint confirmation.
+            // Scrolling now would bring the previous live song back into view.
+            if(request!=null && request.Kind==ActionKind.Move && request.Id!=Model.Live.SlideId)return;
+            if(request==null)Scroll();
             UpdateNavigation();UpdateStatus();
         }
         void OnKey(object sender,KeyEventArgs e)
@@ -267,7 +288,7 @@ namespace MasterPptHelper
             } else if(k==Key.Enter && Model.Digits!="") {
                 var target=Model.Deck.At(Words.Number(Model.Digits));
                 Model.Digits="";UpdateStatus();
-                if(target!=null) {Choose(target,true);Scroll(target.Number);}
+                if(target!=null)Choose(target,true);
                 else Message(T("유효한 슬라이드 번호를 입력하세요.","Slide number out of range."));
             } else if(k==Key.B && Model.Live.On) {Model.Digits="";Dispatch(Model.Toggle());}
             else if(k==Key.Left || k==Key.Up) Step(-1);

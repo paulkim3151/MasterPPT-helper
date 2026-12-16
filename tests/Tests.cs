@@ -87,6 +87,7 @@ namespace MasterPptHelper
         static void VerifyModel(Deck d,bool tags)
         {
             int count=tags?686:620;
+            VerifyBoundaries(d);
             Check(d.Slides.Count==count && d.Songs.Count==(tags?48:42),"slide and song counts");
             Console.WriteLine("Languages: "+string.Join(",",d.Languages.Select(s=>s.Id)));
             Check(d.Languages.Count==18 && d.Slides.All(s=>s.Lyrics.Count==18),"layout language maps");
@@ -132,7 +133,7 @@ namespace MasterPptHelper
             Check(((TextBlock)v.Window.FindName("Heading")).FontFamily.Source.StartsWith("Pretendard") &&
                 ((Button)v.Window.FindName("StartStop")).FontFamily.Source.StartsWith("Pretendard") &&
                 ((TextBox)v.Window.FindName("Search")).FontFamily.Source.StartsWith("Pretendard"),"heading, buttons, search inherit Pretendard");
-            Check(board.Items.Count==138,"rows");
+            Check(board.Items.Count==v.Model.Deck.Songs.Sum(s=>(s.End-s.Start+5)/5),"songs start on new rows");
             var cards=Descendants<Button>(board).Where(b=>b.Tag is Card).ToList();
             Check(cards.Count>3 && cards.Count<100,"virtualized board");
             var card=cards.Single(b=>((Card)b.Tag).Number==3);
@@ -189,6 +190,7 @@ namespace MasterPptHelper
                 VerifyModel(new Deck(a),true);
                 VerifyModel(new Deck(PptxReader.Read(args[1])),false);
                 DegradedMode();
+                ScrollTests(a);
                 Screens(a);
                 app.Shutdown();
                 return 0;

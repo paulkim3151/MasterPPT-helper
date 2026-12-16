@@ -132,14 +132,47 @@ namespace MasterPptHelper
         public Deck Deck=new Deck(new Slide[0]);
         public LiveState Live=new LiveState();
         public int FocusNumber=1;
-        public bool Follow=true;
+        bool follow=true;
+        int followOnSlideId;
+        public bool Follow {
+            get {return follow;}
+            set {follow=value;followOnSlideId=0;}
+        }
         public string Digits="", Query="";
         public int CueId {get;private set;}
+        int lastLyricId;
         string cueProof;
         public OperatorModel(Preferences settings) { Settings=settings; }
 
         public string T(string ko,string en) { return Settings.English?en:ko; }
-        public Song FocusSong {get {return Deck.Group(FocusNumber);} }
+        // The slide ID on air always remains authoritative for navigation. A blank
+        // may belong to the next section before the operator has finished this song.
+        public Slide LiveContext {
+            get {
+                var current=Deck.Find(Live.SlideId);
+                if(current!=null && (current.Blank || current.Pending || Live.Black))
+                    return Deck.Find(lastLyricId) ?? current;
+                return current;
+            }
+        }
+        public Song LiveSong {get {var s=LiveContext;return s==null?null:Deck.Group(s.Number);} }
+        public Song FocusSong {get {return Deck.Group(BoardNumber);} }
+        public int BoardNumber {
+            get {
+                var anchor=Follow && Live.On ? LiveContext : null;
+                return anchor!=null ? anchor.Number : FocusNumber;
+            }
+        }
+        void TrackPlayback()
+        {
+            var previous=Deck.Find(lastLyricId);
+            if(previous==null || previous.Blank || !Deck.Group(previous.Number).Known)lastLyricId=0;
+            var current=Deck.Find(Live.SlideId);
+            if(!Live.On || current==null)return;
+            if(!Live.Black && !current.Pending && !current.Blank)
+                lastLyricId=Deck.Group(current.Number).Known && current.SearchText!="" ? current.Id : 0;
+            if(Follow)FocusNumber=current.Number;
+        }
         public int Language {
             get {return Deck.Languages.Any(l=>l.Id==Settings.Language) ? Settings.Language :
                 Deck.Languages.Count==0 ? 0 : Deck.Languages[0].Id;}
@@ -155,7 +188,7 @@ namespace MasterPptHelper
         public void Reset(Document target)
         {
             Target=target; Deck=new Deck(new Slide[0]); Live=new LiveState();
-            FocusNumber=1; Follow=true; Digits=Query=""; ClearCue();
+            FocusNumber=1; Follow=true; Digits=Query="";lastLyricId=0; ClearCue();
         }
         public void Replace(Deck deck)
         {
@@ -168,20 +201,21 @@ namespace MasterPptHelper
             if((prior==null)!=(numeric==null) || (prior!=null && numeric.Id!=prior.Id)) Digits="";
             var cue=deck.Find(CueId);
             if(cue==null || cueProof!=Proof(cue)) ClearCue();
-            if(Follow && Live.On && deck.Find(Live.SlideId)!=null) FocusNumber=deck.Find(Live.SlideId).Number;
+            TrackPlayback();
         }
         string Proof(Slide s) {
             return string.Join("\n",s.SongId,s.SectionKey,s.Part,s.Get("OCCURRENCE"),s.Get("PART_PAGE"),
                 s.Get("PART_TOTAL"),s.Get("SLIDE_TYPE"),s.Blank.ToString(),s.Pending.ToString());
         }
         public void ClearCue() { CueId=0; cueProof=null; }
+        public void CancelMove() {followOnSlideId=0;}
         public void Confirm(LiveState state)
         {
             if(!state.Black || state.Session!=Live.Session || state.SlideId!=Live.SlideId) ClearCue();
-            if(state.Session!=Live.Session) {Digits="";Follow=true;}
+            if(state.Session!=Live.Session) {Digits="";Follow=true;lastLyricId=0;}
+            if(followOnSlideId!=0 && state.SlideId==followOnSlideId)Follow=true;
             Live=state;
-            var s=Deck.Find(state.SlideId);
-            if(Follow && s!=null) FocusNumber=s.Number;
+            TrackPlayback();
         }
         public Request Make(ActionKind kind,int id=0,int number=0)
         {
@@ -199,10 +233,16 @@ namespace MasterPptHelper
         public Request Choose(Slide s,bool numeric=false)
         {
             if(s==null || s.Id<=0) return null;
-            Digits=""; FocusNumber=s.Number;
-            if(!Live.On) {Follow=false;return null;}
-            if(Live.Black) {CueId=s.Id;cueProof=Proof(s);Follow=false;return null;}
-            Follow=true;
+            Digits="";
+            if(!Live.On || Live.Black) {
+                FocusNumber=s.Number;Follow=false;
+                if(Live.Black) {CueId=s.Id;cueProof=Proof(s);}
+                return null;
+            }
+            // A metadata refresh while the command is in flight must not replace
+            // the operator's preview with the previous on-air song.
+            if(s.Id==Live.SlideId) {Follow=true;FocusNumber=s.Number;}
+            else if(!Follow)followOnSlideId=s.Id;
             return Make(ActionKind.Move,s.Id,numeric?s.Number:0);
         }
         public Request Step(int delta)

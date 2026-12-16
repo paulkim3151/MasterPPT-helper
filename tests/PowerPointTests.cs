@@ -82,6 +82,39 @@ namespace MasterPptHelper
                 Click(v,"Black");Await(()=>!m.Live.Black && m.Live.Index==660,"restore to 660");
                 copy.SlideShowWindow.View.GotoSlide(664);
                 Await(()=>m.Live.Index==664,"external change");
+                v.Choose(m.Deck.At(53));
+                Await(()=>m.Live.Index==53 && m.LiveContext.Number==53,"last lyric before song boundary");
+                KeyPress(v,Key.Right);
+                Await(()=>m.Live.Index==54 && m.LiveContext.Number==53 && m.FocusSong.Start==39,
+                    "blank is live but previous song remains selected");
+                Check(copy.SlideShowWindow.View.Slide.SlideIndex==54 && !m.Live.Black,"blank slide is distinct from B");
+                KeyPress(v,Key.Right);
+                Await(()=>m.Live.Index==55 && m.FocusSong.Start==54,"next lyric changes song");
+                copy.SlideShowWindow.View.Previous();
+                Await(()=>m.Live.Index==54 && m.LiveContext.Number==55 && m.FocusSong.Start==54,
+                    "external reverse into blank retains later song");
+                Render(v,"office-before-jump",1300,800);
+                var nav=(ListBox)v.Window.FindName("Nav");
+                var board=(ListBox)v.Window.FindName("Board");
+                var scroll=Descendants<ScrollViewer>(nav).First();
+                foreach(int n in new[]{660,42}) {
+                    int pick=m.Deck.Songs.IndexOf(m.Deck.Group(n));
+                    nav.ScrollIntoView(nav.Items[pick]);Pump(100);
+                    nav.SelectedIndex=pick;Pump(150);
+                    var picked=nav.SelectedItem;
+                    double offset=scroll.VerticalOffset;
+                    int changed=0;
+                    SelectionChangedEventHandler handler=delegate {changed++;};
+                    nav.SelectionChanged+=handler;
+                    ClickBoardCard(board,n);
+                    Await(()=>m.Live.Index==n && m.Follow && copy.SlideShowWindow.View.Slide.SlideIndex==n,
+                        "PowerPoint confirmed card "+n);
+                    Pump(120);
+                    nav.SelectionChanged-=handler;
+                    Check(changed==0 && nav.SelectedItem==picked && Math.Abs(scroll.VerticalOffset-offset)<1 &&
+                        nav.Items.Cast<NavItem>().Single(i=>i.Description.Contains("송출 중"))==picked,
+                        "sidebar stable through live jump to "+n);
+                }
                 KeyPress(v,Key.Escape);Await(()=>!m.Live.On && app.SlideShowWindows.Count==0,"exit");
                 copy.Close();copy=null;
                 Await(()=>m.Target==null && m.Deck.Slides.Count==0,"disconnect, no automatic target change");
