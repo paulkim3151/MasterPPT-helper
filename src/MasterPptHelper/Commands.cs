@@ -288,7 +288,7 @@ namespace MasterPptHelper
             if(Keyboard.Modifiers!=ModifierKeys.None)return;
             var k=e.Key;
             int digit=k>=Key.D0 && k<=Key.D9?k-Key.D0:k>=Key.NumPad0 && k<=Key.NumPad9?k-Key.NumPad0:-1;
-            if(digit>=0 && Model.Target!=null) {
+            if(digit>=0 && Model.Deck.Slides.Count>0) {
                 if(!e.IsRepeat && Model.Digits.Length<9)Model.Digits+=digit;
                 UpdateStatus();e.Handled=true;return;
             }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Threading;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -20,11 +21,11 @@ namespace MasterPptHelper
         long remaining=160L*1024*1024;
         PptxReader(ZipArchive zip) { archive=zip; }
 
-        public static List<Slide> Read(string path)
+        public static List<Slide> Read(string path,CancellationToken cancel=default(CancellationToken))
         {
             using(var input=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
             using(var zip=new ZipArchive(input,ZipArchiveMode.Read))
-                return new PptxReader(zip).ReadSlides();
+                return new PptxReader(zip).ReadSlides(cancel);
         }
         XElement Xml(string path)
         {
@@ -115,7 +116,7 @@ namespace MasterPptHelper
             slide.SetSearchFields(fields);
             return slide;
         }
-        List<Slide> ReadSlides()
+        List<Slide> ReadSlides(CancellationToken cancel)
         {
             const string source="ppt/presentation.xml";
             var root=Xml(source);
@@ -126,6 +127,7 @@ namespace MasterPptHelper
             var pages=new List<Slide>();
             var ids=new HashSet<int>();
             foreach(var item in root.Elements(P+"sldIdLst").Elements(P+"sldId")) {
+                cancel.ThrowIfCancellationRequested();
                 int id=Words.Number((string)item.Attribute("id"));
                 // Discard an ambiguous disk index and let the bridge obtain the live order.
                 if(id==0 || !ids.Add(id)) throw new InvalidDataException("Invalid or duplicate slide ID.");

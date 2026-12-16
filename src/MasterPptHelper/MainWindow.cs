@@ -247,18 +247,39 @@ namespace MasterPptHelper
             toast.Stop();toastText=text;numberWarning=invalidNumber;
             toast.Start();Footer();
         }
+        bool WaitingForSlides {
+            get {return Model.Target!=null && Model.Deck.Slides.Count==0 && (status=="loading" || status=="sync");}
+        }
+        string LoadingHint()
+        {
+            if(!Model.Live.On)return "";
+            return Model.Live.Black
+                ? T("블랙을 해제하거나 쇼를 종료할 수 있습니다. 가사를 불러오면 다음 장을 예약할 수 있습니다.",
+                    "Restore or end the show now. Cue slides once lyrics load.")
+                : T("가사를 불러오는 동안에도 슬라이드 쇼를 제어할 수 있습니다.",
+                    "You can control the slide show while lyrics load.");
+        }
+        string LoadingShortcuts()
+        {
+            if(!Model.Live.On)return "";
+            return Model.Live.Black
+                ? T("B  블랙 해제      Esc  쇼 종료","B  Restore      Esc  End show")
+                : T("← →  이전·다음      B  블랙      Esc  쇼 종료","← →  Navigate      B  Black      Esc  End show");
+        }
         void Footer()
         {
             var l=Model.Live;
             Txt("Help").Foreground=Color(toastText!=""?"#FFD38F":"#AAB9CB");
             Txt("Help").Text=toastText!=""?toastText:
+                WaitingForSlides?LoadingShortcuts():
                 T("← →  이전·다음      B  블랙      숫자 + Enter  이동      Ctrl+F  검색      ","← →  Navigate      B  Black      Number + Enter  Go      Ctrl+F  Search      ")+
                 (Model.Digits!="" || Model.Query!="" || search.IsKeyboardFocusWithin ? T("Esc  취소","Esc  Cancel") :
                     l.On?T("Esc  쇼 종료","Esc  End show"):T("F5  쇼 시작","F5  Start show"));
             string state=status=="ready"?T("연결됨","Connected"):status=="loading"?T("불러오는 중","Loading"):
                 status=="sync"?T("동기화 중","Syncing"):status=="busy"?T("응답 대기","Busy"):T("재연결 중","Reconnecting");
             Txt("Connection").Text=Model.Target==null?T("연결 대기","Disconnected"):
-                "PowerPoint "+Model.Target.Version+"   ·   "+state+"   ·   "+Model.Deck.Slides.Count+T("장"," slides");
+                "PowerPoint "+Model.Target.Version+"   ·   "+state+
+                (WaitingForSlides?"":"   ·   "+Model.Deck.Slides.Count+T("장"," slides"));
         }
 
         void Render()
@@ -325,7 +346,7 @@ namespace MasterPptHelper
             bool loaded=m.Target!=null;
             Visible("PickHint",!loaded);Visible("Empty",!has);
             docs.IsEnabled=docs.Items.Count>0 && !live.On;
-            bool loading=loaded && status=="loading";
+            bool loading=WaitingForSlides;
             if(!has) {
                 var items=docs.Items.OfType<Document>();
                 bool initial=!loaded && !wasConnected && docs.Items.Count>0;
@@ -338,7 +359,8 @@ namespace MasterPptHelper
                     initial?T("자동 선택 후보가 여러 개입니다","Multiple presentations match"):
                     docs.Items.Count>0?T("대상 문서를 선택하세요","Choose a presentation"):
                     T("PowerPoint에서 문서를 열어 주세요","Open a presentation in PowerPoint");
-                Txt("EmptyDetail").Text=loaded?T("PowerPoint 문서 상태를 확인하고 새로 고침하세요.","Check the presentation and refresh."):
+                Txt("EmptyDetail").Text=loading?LoadingHint():
+                    loaded?T("PowerPoint 문서 상태를 확인하고 새로 고침하세요.","Check the presentation and refresh."):
                     missing?T("MasterPPT 또는 언어별 가사 자리표시자가 있는 PPT를 열어 주세요.\n일반 PPT도 위 목록에서 직접 선택할 수 있습니다.",
                         "Open a MasterPPT or a presentation with language placeholders.\nYou can also select a regular presentation from the list above."):
                     docs.Items.Count>0?T("위 목록에서 사용할 문서를 직접 선택할 수 있습니다.","Select a presentation from the list above."):
@@ -354,8 +376,9 @@ namespace MasterPptHelper
             ButtonText("Black",live.Black?T("블랙 해제   B","Restore   B"):T("블랙   B","Black   B"));
             Btn("Black").Background=Color(live.Black?"#F9CB83":"#06090F");
             Btn("Black").Foreground=Color(live.Black?"#241909":"#F3F6FC");
-            Btn("Prev").IsEnabled=Btn("Next").IsEnabled=has;
-            Btn("ReturnLive").IsEnabled=live.On && live.SlideId>0;
+            // In black, arrows cue a specific slide and need the verified order.
+            Btn("Prev").IsEnabled=Btn("Next").IsEnabled=has || (live.On && !live.Black);
+            Btn("ReturnLive").IsEnabled=has && live.On && live.SlideId>0;
             Btn("ZoomOut").IsEnabled=has && m.Settings.Columns<10;
             Btn("ZoomIn").IsEnabled=has && m.Settings.Columns>2;
             search.IsEnabled=Btn("SearchGo").IsEnabled=has;
@@ -363,7 +386,8 @@ namespace MasterPptHelper
             Txt("Heading").ToolTip=Txt("Heading").Text;
             string translated=known ? (En?s.Title:s.Subtitle) : "";
             Txt("Subheading").Text=has ? (translated!="" ? translated+"   /   " : "") + (known?s.Range:"1 – "+deck.Slides.Count)+T("장"," slides") :
-                T("문서 연결 후 가사 카드가 표시됩니다.","Lyric cards appear once connected.");
+                loading?T("가사 준비 중","Loading lyrics"):
+                    T("문서 연결 후 가사 카드가 표시됩니다.","Lyric cards appear once connected.");
             var active=m.LiveSong;
             var current=deck.Find(live.SlideId);
             var badge=Get<Border>("LiveBox");

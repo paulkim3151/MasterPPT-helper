@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Threading;
 
 namespace MasterPptHelper
@@ -19,6 +20,9 @@ namespace MasterPptHelper
         public event Action<int,string> Notice;
         readonly Dispatcher ui;
         readonly Func<object> getApplication;
+        readonly Func<string,CancellationToken,List<Slide>> readFile;
+        Task<List<Slide>> pendingRead;
+        CancellationTokenSource cancelRead;
         Dispatcher worker;
         readonly ManualResetEvent ready=new ManualResetEvent(false);
         readonly Dictionary<int,object> docs=new Dictionary<int,object>();
@@ -42,10 +46,12 @@ namespace MasterPptHelper
         public PowerPointBridge(Dispatcher dispatcher) : this(dispatcher,
             ()=>Marshal.GetActiveObject("PowerPoint.Application")) { }
 
-        internal PowerPointBridge(Dispatcher dispatcher, Func<object> getApplication)
+        internal PowerPointBridge(Dispatcher dispatcher, Func<object> getApplication,
+            Func<string,CancellationToken,List<Slide>> readFile=null)
         {
             ui=dispatcher;
             this.getApplication=getApplication;
+            this.readFile=readFile ?? PptxReader.Read;
             var thread=new Thread(Run) { IsBackground=true, Name="PowerPoint STA" };
             thread.SetApartmentState(ApartmentState.STA);thread.Start();ready.WaitOne();
         }
@@ -67,7 +73,7 @@ namespace MasterPptHelper
             };
             timer.Tick+=delegate {timer.Stop();tick();};
             timer.Start();ready.Set();Dispatcher.Run();
-            timer.Stop();docs.Clear();app=doc=show=null;
+            timer.Stop();CancelRead();docs.Clear();app=doc=show=null;
         }
         void Send(Action work)
         {
@@ -123,6 +129,7 @@ namespace MasterPptHelper
         }
         void Clear()
         {
+            CancelRead();
             selected=session=scan=edit=0;doc=show=null;
             last=new LiveState();pages.Clear();urgent.Clear();order=null;sorting=false;
             status="";nextOrder=nextSections=nextLive=nextEdit=nextScan=DateTime.MinValue;
@@ -237,16 +244,40 @@ namespace MasterPptHelper
             }
             if(renamed) Load();
         }
+        void CancelRead()
+        {
+            if(cancelRead==null)return;
+            cancelRead.Cancel();
+            cancelRead.Dispose();
+            cancelRead=null;pendingRead=null;
+        }
         void Load()
         {
+            CancelRead();
             Status("loading");
-            int count=doc.Slides.Count;
             string file=doc.FullName;
             saved=(int)doc.Saved==-1;
-            var initial=new List<Slide>();
-            try {
-                if(Path.IsPathRooted(file) && File.Exists(file)) initial=PptxReader.Read(file);
-            } catch(Exception ex) {System.Diagnostics.Debug.WriteLine(ex.Message);}
+            order=null;sorting=false;nextLive=DateTime.MinValue;
+            // Only the ZIP reader leaves the STA. Poll keeps servicing the live
+            // show and only consumes the current selection's most recent task.
+            cancelRead=new CancellationTokenSource();
+            var token=cancelRead.Token;
+            pendingRead=Task.Run(delegate {
+                try {
+                    if(Path.IsPathRooted(file) && File.Exists(file))return readFile(file,token);
+                } catch(Exception ex) {
+                    token.ThrowIfCancellationRequested();
+                    System.Diagnostics.Debug.WriteLine(ex.Message);
+                }
+                return new List<Slide>();
+            },token);
+        }
+        void FinishLoad()
+        {
+            int count=doc.Slides.Count;
+            var initial=pendingRead.Result;
+            pendingRead=null;
+            cancelRead.Dispose();cancelRead=null;
             localLoaded=initial.Count==count && initial.All(s=>s.Id>0);
             pages.Clear();
             if(localLoaded) pages.AddRange(initial);
@@ -454,13 +485,18 @@ namespace MasterPptHelper
             var time=DateTime.UtcNow;
             if(time>=nextDocs) Discover();
             if(doc==null) {if(checking)CheckNextBatch();return;}
-            if(time>=nextLive) {
+            if(time>=nextLive || (pendingRead!=null && pendingRead.IsCompleted)) {
                 nextLive=time.AddMilliseconds(135);
-                var live=ReadShow();
-                PublishShow(live);
-                int size=doc.Slides.Count;
+                PublishShow(ReadShow());
                 bool clean=(int)doc.Saved==-1;
                 if(clean && !saved) {Load();return;}
+                if(pendingRead!=null) {
+                    saved=clean;
+                    if(pendingRead.IsCompleted)FinishLoad();
+                    else Status("loading");
+                    return;
+                }
+                int size=doc.Slides.Count;
                 if(!clean && saved) {
                     scan=0;nextOrder=time.AddMilliseconds(550);
                     Status("sync");
@@ -469,6 +505,7 @@ namespace MasterPptHelper
                 if((order==null?pages.Count:order.Length)!=size) BeginOrder(true);
                 if(status=="retry" || status=="busy") Status(sorting?"sync":"ready");
             }
+            if(pendingRead!=null)return;
             if(sorting) { ReadOrder();return; }
             if(time>=nextEdit && (!saved || !localLoaded)) {
                 int index=EditingSlide();

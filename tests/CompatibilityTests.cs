@@ -85,6 +85,71 @@ namespace MasterPptHelper
                 Await(()=>count==1,"model active object registers later");
             }
         }
+        internal sealed class LoadingShow
+        {
+            public SelectionHost Host;
+            public OneBased Slides;
+            public int State {get;set;}
+            public int Index=1;
+            public object Slide {get {return Slides[Index];}}
+            public void Next() {Index++;}
+            public void Previous() {Index--;}
+            public void GotoSlide(int n,int reset) {Index=n;State=1;}
+            public void Exit() {Host.SlideShowWindows=new OneBased();}
+        }
+        static bool LiveDuringLoad()
+        {
+            var slides=new OneBased(new {SlideID=301,SlideIndex=1},new {SlideID=302,SlideIndex=2});
+            var doc=new {Name="MasterPPT.pptx",FullName=typeof(Tests).Assembly.Location,Slides=slides,Saved=-1};
+            var host=new SelectionHost{Presentations=new OneBased(doc)};
+            var view=new LoadingShow{Host=host,Slides=slides,State=1};
+            host.SlideShowWindows=new OneBased(new {Presentation=doc,View=view});
+            var v=new MainWindow(new Preferences(),false);
+            var m=v.Model;
+            Func<string,bool> enabled=name=>((Button)v.Window.FindName(name)).IsEnabled;
+            int reads=0,canceled=0,loads=0;
+            using(var release=new ManualResetEventSlim())
+            using(var bridge=new PowerPointBridge(v.Window.Dispatcher,()=>host,(path,token)=>{
+                Interlocked.Increment(ref reads);
+                try {release.Wait(token);}
+                catch(OperationCanceledException) {
+                    Interlocked.Increment(ref canceled);
+                    // Simulate a late result from the superseded reader.
+                    return new List<Slide>{SampleSlide(2),SampleSlide(1)};
+                }
+                return new List<Slide>{SampleSlide(1),SampleSlide(2)};
+            })) {
+                try {
+                    Document target=null;
+                    bridge.Documents+=items=>target=items.SingleOrDefault();
+                    bridge.Playback+=v.ShowPlayback;
+                    bridge.Loaded+=(key,pages)=>{loads++;v.LoadPages(key,pages);};
+                    Await(()=>target!=null,"find presentation for slow load");
+                    v.Select(target);
+                    Check(!enabled("Next") && !enabled("StartStop"),"no controls before show confirmation");
+                    bridge.Select(target.Key);
+                    Await(()=>Volatile.Read(ref reads)==1 && m.Live.Index==1,"show reported before file read completes");
+                    Check(m.Deck.Slides.Count==0 && enabled("Prev") && enabled("Next") &&
+                        enabled("Black") && enabled("StartStop") && !enabled("SearchGo"),"live controls without cards");
+                    Check(!((TextBlock)v.Window.FindName("Connection")).Text.Contains("0장") &&
+                        ((Button)v.Window.FindName("Retry")).Visibility==Visibility.Collapsed,"no empty-deck warning during load");
+                    bridge.Command(m.Step(1));Await(()=>m.Live.Index==2,"next while reading");
+                    bridge.Command(m.Step(-1));Await(()=>m.Live.Index==1,"previous while reading");
+                    bridge.Command(m.Toggle());Await(()=>m.Live.Black,"black while reading");
+                    Check(!enabled("Next") && enabled("Black") && enabled("StartStop") &&
+                        m.Step(1)==null && m.CueId==0,"black cannot reveal an unverified slide");
+                    bridge.Command(m.Toggle());Await(()=>!m.Live.Black && m.Live.Index==1,"restore while reading");
+                    bridge.Refresh();
+                    Await(()=>Volatile.Read(ref reads)==2 && Volatile.Read(ref canceled)==1,"refresh supersedes pending read");
+                    Check(m.Live.Index==1 && enabled("StartStop") && loads==0,"refresh preserves live controls");
+                    bridge.Command(m.Make(ActionKind.Stop));Await(()=>!m.Live.On,"exit while reading");
+                    Check(!enabled("Next") && !enabled("Black") && !enabled("StartStop"),"controls follow show exit");
+                    release.Set();
+                    Await(()=>m.Deck.Slides.Count==2 && enabled("SearchGo"),"finish loading after exit");
+                    return enabled("Next") && enabled("StartStop") && !m.Live.On && loads==1 && m.Deck.At(1).Id==301;
+                } finally {release.Set();v.Window.Close();}
+            }
+        }
         static Slide SampleSlide(int i)
         {
             var s=new Slide{Id=300+i,Number=i,Section="여러 언어 예시\nSample multilingual title",SectionKey="song"};
@@ -200,6 +265,7 @@ namespace MasterPptHelper
                 OfficeReader.IsBusy(new COMException("",unchecked((int)0x8001010A))) &&
                 !OfficeReader.IsBusy(new COMException("",unchecked((int)0x80070005))));
             Edge("application starts later",()=>{LateOffice();return true;});
+            Edge("control a running show during initial file read",LiveDuringLoad);
             foreach(var version in new[]{"14.0","15.0","16.0"})
                 Edge("simulated version "+version,()=>{SimulateOffice(version,false);return true;});
             Edge("isolate access denied in one document",()=>{SimulateOffice("16.0",true);return true;});
