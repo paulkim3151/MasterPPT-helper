@@ -9,16 +9,20 @@ namespace MasterPptHelper
     internal static class Words
     {
         private static readonly Regex Spaces = new Regex(@"\s+", RegexOptions.Compiled);
+        static string Nfc(string text)
+        {
+            try { return text.Normalize(System.Text.NormalizationForm.FormC); }
+            catch(ArgumentException) { return text; }
+        }
         public static string Clean(string s)
         {
             if (string.IsNullOrWhiteSpace(s)) return "";
-            try { s = s.Normalize(); } catch (ArgumentException) { }
-            return Spaces.Replace(s, " ").Trim();
+            return Spaces.Replace(Nfc(s), " ").Trim();
         }
 
         public static string Lines(string s)
         {
-            return (s ?? "").Replace("\r\n", "\n").Replace('\r','\n').Replace('\v','\n').Trim();
+            return Nfc(s ?? "").Replace("\r\n", "\n").Replace('\r','\n').Replace('\v','\n').Trim();
         }
 
         public static int Number(string s)
@@ -30,6 +34,7 @@ namespace MasterPptHelper
 
     internal sealed class Slot
     {
+        public const int Burmese=20;
         public int Id;
         public string English, Korean;
         public string Label(bool en) { return en ? English : Korean; }
@@ -40,7 +45,8 @@ namespace MasterPptHelper
             new Slot(10,"한국어","Korean"), new Slot(11,"영어","English"),
             new Slot(12,"중국어 간체","Chinese (Simplified)"), new Slot(13,"중국어 번체","Chinese (Traditional)"),
             new Slot(14,"러시아어","Russian"), new Slot(18,"베트남어","Vietnamese"),
-            new Slot(19,"일본어","Japanese"), new Slot(21,"우르두어","Urdu"),
+            new Slot(19,"일본어","Japanese"), new Slot(Burmese,"미얀마어","Burmese"),
+            new Slot(21,"우르두어","Urdu"),
             new Slot(22,"라오어","Lao"), new Slot(23,"아랍어","Arabic"),
             new Slot(31,"인도네시아어","Indonesian"), new Slot(32,"우즈베크어 (라틴)","Uzbek (Latin)"),
             new Slot(33,"우즈베크어 (키릴)","Uzbek (Cyrillic)"), new Slot(41,"카자흐어","Kazakh"),
@@ -51,6 +57,8 @@ namespace MasterPptHelper
         public static bool Matches(int idx, string prompt)
         {
             string text = Words.Clean(prompt);
+            if(idx==Burmese && (text.StartsWith("Myanmar",StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("버마어",StringComparison.OrdinalIgnoreCase) || text.Equals("Bur",StringComparison.OrdinalIgnoreCase)))return true;
             var slot = All.FirstOrDefault(s => s.Id == idx);
             return slot != null && (text.StartsWith(slot.English, StringComparison.OrdinalIgnoreCase)
                 || text.StartsWith(slot.Korean, StringComparison.OrdinalIgnoreCase));
@@ -183,13 +191,16 @@ namespace MasterPptHelper
             }
         }
 
-        public static string Match(Slide slide, string query, bool en)
+        public static string Match(Slide slide, string query, bool en, out int slot)
         {
             var text=Words.Clean(query);
+            slot=0;
             foreach (var language in Slot.All) {
                 string line=Words.Clean(slide.Lyric(language.Id));
-                if(line.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0)
+                if(line.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0) {
+                    slot=language.Id;
                     return language.Label(en)+"  ·  "+Excerpt(line,text);
+                }
             }
             return Excerpt(slide.SearchText,text);
         }

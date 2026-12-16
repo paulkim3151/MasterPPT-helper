@@ -92,6 +92,18 @@ namespace MasterPptHelper
             s.Tags["PART"]="C1";s.Tags["PART_PAGE"]="1";s.Tags["PART_TOTAL"]="1";s.Tags["OCCURRENCE"]=i.ToString();
             return s;
         }
+        static bool ReadLanguageLayout(bool burmese)
+        {
+            var names=Slot.All.Where(s=>burmese || s.Id!=20).Select(s=>s.English).Concat(new[]{"Title"}).ToArray();
+            var prompts=names.Select(n=>(object)new {TextFrame=new {TextRange=new {Text=n}}}).ToArray();
+            var shapes=names.Select((n,i)=>(object)new {Id=100+i,Type=14,PlaceholderFormat=new {Type=2},
+                HasTable=0,HasTextFrame=-1,TextFrame=new {TextRange=new {Text=n=="Burmese"?"ယေရှု":"O\u031b"}}}).ToArray();
+            var page=new {Tags=new OneBased(),Shapes=new OneBased(shapes),
+                CustomLayout=new {Name="Master",Index=1,Shapes=new OneBased(prompts)}};
+            var slide=new OfficeReader().Read(page,1,1,null);
+            return slide.Lyrics.Count==(burmese?19:18) && slide.Lyric(18)=="Ơ" &&
+                slide.Lyric(20)==(burmese?"ယေရှု":"") && slide.Lyric(21)=="Ơ";
+        }
         static bool InFrame(Grid root,FrameworkElement e)
         {
             if(e.Visibility!=Visibility.Visible || e.ActualWidth<8 || e.ActualHeight<8)return false;
@@ -135,7 +147,7 @@ namespace MasterPptHelper
                 var board=(ListBox)v.Window.FindName("Board");
                 var cards=Descendants<Button>(board).Where(b=>b.Tag is Card).Take(5).ToList();
                 if(cards.Count!=5 || cards.Any(b=>!InFrame(root,b)))issues.Add("first row");
-                if(english && !cards.Any(b=>((Card)b.Tag).Direction==FlowDirection.RightToLeft))issues.Add("RTL");
+                if(english && !cards.Any(b=>((Card)b.Tag).Typeface.Direction==FlowDirection.RightToLeft))issues.Add("RTL");
                 if(width==853 || width==1000) Render(v,"screen-"+width+(english?"-en":"-ko"),width,height);
                 if(issues.Count>0)Console.WriteLine("Layout: "+string.Join(", ",issues));
                 return issues.Count==0;
@@ -158,6 +170,7 @@ namespace MasterPptHelper
         }
         static void Compatibility()
         {
+            Edge("Office layout with and without Burmese, NFC",()=>ReadLanguageLayout(false) && ReadLanguageLayout(true));
             var current=Thread.CurrentThread.CurrentCulture;
             var ui=Thread.CurrentThread.CurrentUICulture;
             try {

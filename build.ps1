@@ -18,13 +18,22 @@ $oldTmp = $env:TMP
 try {
     $env:TEMP = $tempDir
     $env:TMP = $tempDir
+    # WPF resolves pack URIs through <assembly>.g.resources, with lowercase keys.
+    $fonts = Join-Path $tempDir 'fonts.resources'
+    $writer = [System.Resources.ResourceWriter]::new($fonts)
+    try {
+        foreach ($weight in 'Regular','SemiBold','Bold') {
+            $name = "Pretendard-$weight.ttf"
+            $writer.AddResource("fonts/$($name.ToLowerInvariant())", [IO.File]::OpenRead("$src\Fonts\$name"), $true)
+        }
+    } finally { $writer.Dispose() }
     $argsForBuild = @('/nologo','/optimize+','/codepage:65001','/warn:4',
         '/r:System.IO.Compression.dll','/r:System.Xml.Linq.dll','/r:System.Runtime.Serialization.dll','/r:System.Xaml.dll',
         "/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationCore.dll",
-        "/resource:$src\Window.xaml,Window.xaml")
+        "/resource:$src\Window.xaml,Window.xaml", "/resource:$src\Fonts\LICENSE.txt,Pretendard.LICENSE.txt")
     $sources = @((Get-ChildItem -LiteralPath $src -Filter '*.cs' -File).FullName)
     $app = Join-Path $releaseDir 'MasterPPT.Helper.exe'
-    & $compiler @argsForBuild /platform:anycpu /target:winexe "/win32icon:$src\Helper.ico" "/out:$app" @sources
+    & $compiler @argsForBuild "/resource:$fonts,MasterPPT.Helper.g.resources" /platform:anycpu /target:winexe "/win32icon:$src\Helper.ico" "/out:$app" @sources
     if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
     Write-Output "Built $app"
     if ($Tests) {
@@ -35,7 +44,7 @@ try {
             New-Item -ItemType Directory -Force -Path $testDir | Out-Null
         }
         $runner = Join-Path $testDir 'HelperTests.exe'
-        & $compiler @argsForBuild "/platform:$TestPlatform" /target:exe /main:MasterPptHelper.Tests "/out:$runner" @sources @testSources
+        & $compiler @argsForBuild "/resource:$fonts,HelperTests.g.resources" "/platform:$TestPlatform" /target:exe /main:MasterPptHelper.Tests "/out:$runner" @sources @testSources
         if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
         Write-Output "Built $runner"
     }

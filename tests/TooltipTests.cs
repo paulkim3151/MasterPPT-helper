@@ -4,11 +4,85 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace MasterPptHelper
 {
     internal static partial class Tests
     {
+        static string PartTip(Button button) { return (string)((ToolTip)button.ToolTip).Content; }
+
+        // Supply the same placement target as WPF's popup service without showing a window.
+        static TextBlock[] TipLines(FrameworkElement owner)
+        {
+            var tip=(ToolTip)owner.ToolTip;
+            tip.PlacementTarget=owner;
+            tip.Measure(new Size(800,600));
+            tip.Arrange(new Rect(tip.DesiredSize));
+            tip.UpdateLayout();
+            var lines=Descendants<TextBlock>(tip).ToArray();
+            if(lines.Length!=2 || lines[0].FontFamily!=LyricFont.Default.Family)
+                throw new Exception("Missing tooltip header or incorrect operator font");
+            return lines;
+        }
+        static string TipText(FrameworkElement owner)
+        {
+            return string.Join("\n",TipLines(owner).Select(t=>t.Text));
+        }
+
+        static IEnumerable<GlyphRun> Glyphs(Drawing drawing)
+        {
+            var text=drawing as GlyphRunDrawing;
+            if(text!=null)yield return text.GlyphRun;
+            var group=drawing as DrawingGroup;
+            if(group!=null)foreach(var child in group.Children)foreach(var run in Glyphs(child))yield return run;
+        }
+
+        static void FontTests()
+        {
+            foreach(var weight in new[]{FontWeights.Normal,FontWeights.SemiBold,FontWeights.Bold}) {
+                var text=new TextBlock {FontFamily=LyricFont.Default.Family,FontWeight=weight,Text="가사 Lyrics"};
+                text.Measure(new Size(500,100));text.Arrange(new Rect(text.DesiredSize));
+                var glyphs=Glyphs(VisualTreeHelper.GetDrawing(text)).ToList();
+                Console.WriteLine("Font "+string.Join(", ",glyphs.Select(g=>g.GlyphTypeface.FontUri.AbsoluteUri)));
+                Check(glyphs.Count>0 && glyphs.All(g=>g.GlyphTypeface.FontUri.Scheme=="pack" &&
+                    g.GlyphTypeface.Weight==weight && !g.GlyphIndices.Contains(0)),
+                    "EXE resource renders Pretendard "+weight);
+            }
+            Check(Words.Lines(" nhu\u031b\r\nxu\u031ba ")=="như\nxưa" &&
+                Words.Lines("\uD800")=="\uD800","NFC preserves line breaks and tolerates invalid input");
+            var v=new MainWindow(new Preferences(),false);
+            try {
+                var slide=SampleSlide(1);
+                slide.Lyrics[20]="ယေရှု";slide.Lyrics[21]="یسوع";slide.Lyrics[22]="ພຣະ";
+                slide.SearchText=string.Join("\n",slide.Lyrics.Values);
+                v.ShowDocuments(new List<Document>{new Document{Key=1,Name="MasterPPT.pptx",Path="sample"}});
+                v.LoadPages(1,new List<Slide>{slide});
+                var board=(ListBox)v.Window.FindName("Board");
+                var picker=(ComboBox)v.Window.FindName("Language");
+                var part=(ToolTip)((Button)((WrapPanel)v.Window.FindName("Parts")).Children[0]).ToolTip;
+                Render(v,"language-fonts",1100,700);
+                foreach(var slot in v.Model.Deck.Languages) {
+                    picker.SelectedIndex=v.Model.Deck.Languages.IndexOf(slot);
+                    Pump(60);board.UpdateLayout();
+                    var card=Descendants<Button>(board).Single(b=>b.Tag is Card);
+                    var caption=Descendants<TextBlock>(card).Single(t=>t.Name=="lyric");
+                    var tip=TipLines(card)[1];
+                    var expected=LyricFont.For(slot.Id);
+                    Check(caption.FontFamily==expected.Family && caption.FontWeight==expected.CardWeight &&
+                        tip.FontFamily==expected.Family && part.FontFamily==expected.Family &&
+                        caption.FlowDirection==expected.Direction && tip.FlowDirection==expected.Direction &&
+                        part.FlowDirection==expected.Direction && tip.Text==slide.Lyric(slot.Id) && (string)part.Content==tip.Text,
+                        slot.English+" card, card tooltip and reused part tooltip agree");
+                }
+                ((TextBox)v.Window.FindName("Search")).Text="ယေရှု";Click(v,"SearchGo");Pump(80);
+                var result=Descendants<StackPanel>((ListBox)v.Window.FindName("Nav")).Single(p=>p.ToolTip is ToolTip);
+                var match=TipLines(result)[1];
+                Check(match.FontFamily.Source=="Pyidaungsu, Myanmar Text" && match.Text.Contains("ယေရှု"),
+                    "search tooltip uses matched language even when viewing Arabic");
+            } finally {v.Window.Close();}
+        }
+
         static void TooltipTests(List<Slide> tagged)
         {
             var v=new MainWindow(new Preferences(),false);
@@ -27,7 +101,7 @@ namespace MasterPptHelper
                 var docs=(ComboBox)v.Window.FindName("Documents");
                 var m=v.Model;
                 var starts=m.FocusSong.Parts;
-                Func<bool> synced=()=>parts.Children.Cast<Button>().Select(b=>(string)b.ToolTip)
+                Func<bool> synced=()=>parts.Children.Cast<Button>().Select(PartTip)
                     .SequenceEqual(m.FocusSong.Parts.Select(p=>m.Caption(p)));
                 Check(starts.Any(s=>s.Part=="V1") && starts.Any(s=>s.Part=="C1") && synced(),"initial V1 and C1 lyric tips");
                 picker.SelectedIndex=1;
@@ -48,9 +122,8 @@ namespace MasterPptHelper
                 Render(v,"tooltip-check",1240,760);
                 Func<Button> first=()=>parts.Children.Cast<Button>().First();
                 Func<Button> card=()=>Descendants<Button>(board).Single(b=>b.Tag is Card && ((Card)b.Tag).Number==1);
-                Func<string> navTip=()=>Descendants<StackPanel>(nav).Where(p=>p.DataContext is NavItem && p.ToolTip!=null)
-                    .Select(p=>(string)p.ToolTip).Single();
-                Check(synced() && (string)((Button)parts.Children[1]).ToolTip=="해당 언어 가사 없음","missing translation uses operator language fallback");
+                Func<string> navTip=()=>TipText(Descendants<StackPanel>(nav).Single(p=>p.DataContext is NavItem && p.ToolTip!=null));
+                Check(synced() && PartTip((Button)parts.Children[1])=="해당 언어 가사 없음","missing translation uses operator language fallback");
                 var button=first();
                 v.ShowPlayback(1,OnAir(m.Deck,1));Pump(60);
                 Check(navTip().Contains("송출 중"),"sidebar tip follows playback");
@@ -60,17 +133,17 @@ namespace MasterPptHelper
                 edit.Lyrics[11]="Updated verse";
                 edit.SearchText="한글 가사 Updated verse مرحبا";
                 v.ApplyChange(1,edit);Pump(60);
-                Check(first()==button && (string)button.ToolTip=="Updated verse","unsaved edit refreshes same part tooltip");
-                var tip=(string)card().ToolTip;
+                Check(first()==button && PartTip(button)=="Updated verse","unsaved edit refreshes same part tooltip");
+                var tip=TipText(card());
                 Check(tip.EndsWith("Updated verse") && tip==AutomationProperties.GetName(card()),"card tooltip and accessible name follow edit");
                 Click(v,"UiLang");Pump(60);
-                Check((string)first().ToolTip=="Updated verse" && (string)((Button)parts.Children[1]).ToolTip=="Translation unavailable" &&
+                Check(PartTip(first())=="Updated verse" && PartTip((Button)parts.Children[1])=="Translation unavailable" &&
                     navTip().Contains("Live") && label.Text=="Lyric language" &&
                     ((string)picker.ToolTip).Contains("does not change the PowerPoint slide show"),
                     "UI translation independent of lyric language");
                 v.ShowPlayback(1,OnAir(m.Deck,1,1,3));Pump(60);
                 picker.SelectedIndex=0;Pump(60);
-                Check(synced() && (string)first().ToolTip=="한글 가사" && ((string)card().ToolTip).EndsWith("한글 가사") &&
+                Check(synced() && PartTip(first())=="한글 가사" && TipText(card()).EndsWith("한글 가사") &&
                     navTip().Contains("Black") && m.Live.Black,"black screen and lyric language change");
                 var detail=(TextBlock)v.Window.FindName("LiveDetail");
                 var heading=(TextBlock)v.Window.FindName("Heading");
@@ -95,7 +168,7 @@ namespace MasterPptHelper
                 Check(navTip().Contains("Updated again") && !navTip().Contains("Updated verse"),"search tooltip follows edited match");
                 Click(v,"CloseSearch");
                 picker.SelectedIndex=1;
-                Check(first()==button && (string)button.ToolTip=="Updated again","part tooltip uses latest edit after changing language back");
+                Check(first()==button && PartTip(button)=="Updated again","part tooltip uses latest edit after changing language back");
                 v.ShowPlayback(1,OnAir(m.Deck,1,1,3));
                 var second=(Button)parts.Children[1];
                 second.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,second));

@@ -1,6 +1,8 @@
 using System;
+using System.IO;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 
 [assembly: AssemblyTitle("MasterPPT Helper")]
 [assembly: AssemblyProduct("MasterPPT Helper")]
@@ -12,8 +14,16 @@ namespace MasterPptHelper
     internal static class Program
     {
         [STAThread]
-        public static int Main()
+        public static int Main(string[] args)
         {
+            if(args.Length==1 && args[0]=="--licenses") {
+                using(var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Pretendard.LICENSE.txt"))) {
+                    return new Application().Run(new Window {Title="Pretendard · SIL Open Font License 1.1",
+                        Width=720,Height=560,WindowStartupLocation=WindowStartupLocation.CenterScreen,
+                        Content=new TextBox {Text=reader.ReadToEnd(),IsReadOnly=true,Padding=new Thickness(16),
+                            TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
+                }
+            }
             var settings=Preferences.Load();
             try {
                 var app=new Application();

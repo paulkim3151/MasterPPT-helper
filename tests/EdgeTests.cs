@@ -61,6 +61,23 @@ namespace MasterPptHelper
         static void EdgeSuite(string tagged,string withoutTags)
         {
             var source=new Deck(PptxReader.Read(tagged));
+            Edge("optional Burmese placeholder in a copy of the 18-language deck",()=>{
+                var extended=Variant(tagged,z=>{
+                    foreach(string part in new[]{"ppt/slideLayouts/slideLayout1.xml","ppt/slides/slide40.xml"})
+                        Edit(z,part,root=>{
+                            var original=root.Descendants(P+"sp").First(s=>s.Descendants(P+"ph").Any(ph=>(string)ph.Attribute("idx")=="19"));
+                            var added=new XElement(original);
+                            added.Descendants(P+"ph").First().SetAttributeValue("idx",20);
+                            added.Descendants(P+"cNvPr").First().SetAttributeValue("id",9020);
+                            added.Element(P+"txBody").ReplaceNodes(new XElement(A+"p",new XElement(A+"r",
+                                new XElement(A+"t",part.Contains("slideLayouts")?"Myanmar 미얀마어":"ယေရှု"))));
+                            original.AddAfterSelf(added);
+                        });
+                });
+                return extended.Languages.Count==19 && extended.At(40).Lyric(20)=="ယေရှု" &&
+                    extended.At(40).ShapeSlots[9020]==20 && extended.Search("ယေရှု").Any(s=>s.Number==40) &&
+                    extended.At(40).Lyric(19)==source.At(40).Lyric(19) && extended.At(41).Lyrics.Count==18;
+            });
             var bare=Variant(withoutTags,z=>Edit(z,"ppt/presentation.xml",x=>x.Descendants(P14+"sectionLst").Remove()));
             Edge("no sections or tags retains languages and search",()=>bare.Slides.Count==620 && bare.Songs.All(s=>!s.Known)
                 && bare.Languages.Count==18 && bare.Search("아바 아바 아바").Count()==2);

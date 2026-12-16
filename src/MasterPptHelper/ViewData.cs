@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Linq;
-using System.Windows;
 
 namespace MasterPptHelper
 {
@@ -14,10 +12,14 @@ namespace MasterPptHelper
         public string Title {get;set;}
         public string Description {get;set;}
         public string Accent {get;set;}
-        public string Tip {get {return Title+"\n"+Description;}}
+        public string TipHeading {get {return Title;}}
+        public string TipText {get {return Description;}}
+        public LyricFont Typeface {get;set;}
+        public NavItem() { Typeface=LyricFont.Default; }
         public void UpdateStatus(NavItem other)
         {
-            if(Description==other.Description && Accent==other.Accent)return;
+            if(Description==other.Description && Accent==other.Accent && Typeface==other.Typeface)return;
+            Typeface=other.Typeface;
             Description=other.Description;
             Accent=other.Accent;
             if(PropertyChanged!=null)PropertyChanged(this,new PropertyChangedEventArgs(""));
@@ -30,11 +32,13 @@ namespace MasterPptHelper
         public int Number {get {return Source.Number;}}
         public string Text {get;set;}
         public string Part {get;set;}
-        public string Tip {get;set;}
+        public string TipHeading {get;set;}
+        public string TipText {get {return Text;}}
+        public string Tip {get {return TipHeading+"\n"+Text;}}
         public bool Muted {get;set;}
         public double Height {get;set;}
         public double Font {get;set;}
-        public FlowDirection Direction {get;set;}
+        public LyricFont Typeface {get;set;}
         public string Kind {get;private set;}
         public string Mark {get;private set;}
 
@@ -60,17 +64,17 @@ namespace MasterPptHelper
         {
             double size=Math.Max(90,(width-16)/cols-10);
             var row=new CardRow {Columns=cols,Cards=new List<Card>()};
-            var lang=Slot.All.FirstOrDefault(l=>l.Id==m.Language);
+            int language=m.Language;
             var first=m.Deck.Group(start);
             for(int i=start;i<start+cols && i<=m.Deck.Slides.Count;i++) {
                 var slide=m.Deck.At(i);
                 var song=m.Deck.Group(i);
                 if(song!=first && (first.Known || song.Known))break;
-                bool muted=slide.Lyric(m.Language)=="";
+                bool muted=slide.Lyric(language)=="";
                 var card=new Card {Source=slide,Text=m.Caption(slide),Part=slide.PartLabel(m.Settings.English,true),
                     Muted=muted, Height=Math.Round(size*9/16)+27,Font=muted?14:Math.Max(16,Math.Min(34,size/12)),
-                    Direction=lang!=null && lang.Rtl && !muted ? FlowDirection.RightToLeft : FlowDirection.LeftToRight};
-                card.Tip=i+"   "+song.Display(m.Settings.English)+"   "+card.Part+"\n"+card.Text;
+                    Typeface=muted ? LyricFont.Default : LyricFont.For(language)};
+                card.TipHeading=i+"   "+song.Display(m.Settings.English)+"   "+card.Part;
                 card.SetState(m,Words.Number(m.Digits));row.Cards.Add(card);
             }
             return row;

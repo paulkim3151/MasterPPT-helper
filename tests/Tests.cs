@@ -122,7 +122,7 @@ namespace MasterPptHelper
         static void Screens(List<Slide> tagged)
         {
             var v=new MainWindow(new Preferences(),false);
-            Check(v.Window.FontFamily.Source.StartsWith("Pretendard"),"Pretendard first in UI font family");
+            Check(v.Window.FontFamily.Source.StartsWith("./fonts/#Pretendard"),"embedded Pretendard first in UI font family");
             Render(v,"empty",1260,730);
             var doc=new Document{Key=10,Name="MasterPPT-48songs-Tags.pptx",Path="sample",Version="14.0"};
             var combo=(ComboBox)v.Window.FindName("Documents");
@@ -130,9 +130,9 @@ namespace MasterPptHelper
             v.LoadPages(10,tagged);
             var board=(ListBox)v.Window.FindName("Board");
             Render(v,"first",1400,830);
-            Check(((TextBlock)v.Window.FindName("Heading")).FontFamily.Source.StartsWith("Pretendard") &&
-                ((Button)v.Window.FindName("StartStop")).FontFamily.Source.StartsWith("Pretendard") &&
-                ((TextBox)v.Window.FindName("Search")).FontFamily.Source.StartsWith("Pretendard"),"heading, buttons, search inherit Pretendard");
+            Check(((TextBlock)v.Window.FindName("Heading")).FontFamily==v.Window.FontFamily &&
+                ((Button)v.Window.FindName("StartStop")).FontFamily==v.Window.FontFamily &&
+                ((TextBox)v.Window.FindName("Search")).FontFamily==v.Window.FontFamily,"heading, buttons, search inherit Pretendard");
             Check(board.Items.Count==v.Model.Deck.Songs.Sum(s=>(s.End-s.Start+5)/5),"songs start on new rows");
             var cards=Descendants<Button>(board).Where(b=>b.Tag is Card).ToList();
             Check(cards.Count>3 && cards.Count<100,"virtualized board");
@@ -205,6 +205,7 @@ namespace MasterPptHelper
                 VerifyModel(new Deck(a),true);
                 VerifyModel(new Deck(PptxReader.Read(args[1])),false);
                 DegradedMode();
+                FontTests();
                 TooltipTests(a);
                 ScrollTests(a);
                 Screens(a);

@@ -2,7 +2,7 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="MasterPPT Helper" Width="1460" Height="900" MinWidth="820" MinHeight="392"
  Background="#10151F" Foreground="#F4F7FB" WindowStartupLocation="CenterScreen"
- FontFamily="Pretendard, Segoe UI, Malgun Gothic" FontSize="14" UseLayoutRounding="True"
+ FontSize="14" UseLayoutRounding="True"
  TextOptions.TextFormattingMode="Display">
  <Window.Resources>
   <SolidColorBrush x:Key="Dim" Color="#AAB9CB"/>
@@ -127,13 +127,30 @@
     </Setter.Value>
    </Setter>
   </Style>
+  <Style x:Key="LyricTip" TargetType="ToolTip">
+   <Setter Property="DataContext" Value="{Binding PlacementTarget.DataContext,RelativeSource={RelativeSource Self}}"/>
+   <Setter Property="FontFamily" Value="{Binding PlacementTarget.(TextElement.FontFamily),RelativeSource={RelativeSource Self}}"/>
+   <Setter Property="Content" Value="{Binding}"/>
+   <Setter Property="ContentTemplate">
+    <Setter.Value>
+     <DataTemplate>
+      <StackPanel>
+       <TextBlock Text="{Binding TipHeading}"/>
+       <TextBlock Text="{Binding TipText}" FontFamily="{Binding Typeface.Family}" FontSize="{Binding Typeface.TipSize}"
+                  FlowDirection="{Binding Typeface.Direction}"/>
+      </StackPanel>
+     </DataTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <DataTemplate x:Key="NavEntry">
    <Grid Margin="10,9">
     <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition/></Grid.ColumnDefinitions>
     <TextBlock Text="{Binding Badge}" FontWeight="SemiBold" Foreground="{Binding Accent}" Margin="0,2,0,0" FontSize="12"/>
-    <StackPanel Grid.Column="1" ToolTip="{Binding Tip}">
+    <StackPanel Grid.Column="1">
+     <StackPanel.ToolTip><ToolTip Style="{StaticResource LyricTip}"/></StackPanel.ToolTip>
      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="14"/>
-     <TextBlock Text="{Binding Description}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" Foreground="{StaticResource Dim}" FontSize="12"/>
+     <TextBlock Text="{Binding Description}" FontFamily="{Binding Typeface.Family}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" Foreground="{StaticResource Dim}" FontSize="12"/>
     </StackPanel>
    </Grid>
   </DataTemplate>
@@ -147,15 +164,17 @@
     <ItemsControl.ItemTemplate>
      <DataTemplate>
       <Button Tag="{Binding}" Height="{Binding Height}" Margin="5,3,5,9" Cursor="Hand" Focusable="False"
-              ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Tip}">
+              AutomationProperties.Name="{Binding Tip}">
+       <Button.ToolTip><ToolTip Style="{StaticResource LyricTip}"/></Button.ToolTip>
        <Button.Template>
         <ControlTemplate TargetType="Button">
          <Grid>
           <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="27"/></Grid.RowDefinitions>
           <Border x:Name="card" Background="#080C13" BorderThickness="1" BorderBrush="#354255" CornerRadius="8" Padding="10,7">
            <Viewbox StretchDirection="DownOnly" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
-            <TextBlock x:Name="lyric" Text="{Binding Text}" FontWeight="SemiBold" FontSize="{Binding Font}"
-                        Foreground="#F7F9FD" TextAlignment="Center" FlowDirection="{Binding Direction}"/>
+            <TextBlock x:Name="lyric" Text="{Binding Text}" FontFamily="{Binding Typeface.Family}"
+                       FontWeight="{Binding Typeface.CardWeight}" FontSize="{Binding Font}"
+                       Foreground="#F7F9FD" TextAlignment="Center" FlowDirection="{Binding Typeface.Direction}"/>
            </Viewbox>
           </Border>
           <DockPanel Grid.Row="1" Margin="3,2,2,0" VerticalAlignment="Center">

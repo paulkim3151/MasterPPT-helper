@@ -43,9 +43,10 @@ namespace MasterPptHelper
         // its body placeholders match the known MasterPPT template.
         Dictionary<int,int> LayoutOrder(dynamic slide,int count)
         {
-            if(count!=Slot.All.Length+1) return null;
+            // The original 18-language layout omits Burmese. Both have one non-lyric shape.
+            if(count!=Slot.All.Length && count!=Slot.All.Length+1) return null;
             dynamic layout=slide.CustomLayout;
-            string key=(string)layout.Name+"|"+layout.Index;
+            string key=(string)layout.Name+"|"+layout.Index+"|"+count;
             Dictionary<int,int> result;
             if(layoutOrders.TryGetValue(key,out result)) return result;
             result=new Dictionary<int,int>();
@@ -57,7 +58,8 @@ namespace MasterPptHelper
                     if(slot!=null) result[i]=slot.Id;
                 }
             }
-            if(result.Values.Distinct().Count()!=Slot.All.Length) result=null;
+            if(result.Count!=count-1 || Slot.All.Any(s=>s.Id!=Slot.Burmese && !result.ContainsValue(s.Id)) ||
+                (count==Slot.All.Length+1 && !result.ContainsValue(Slot.Burmese))) result=null;
             layoutOrders[key]=result;
             return result;
         }

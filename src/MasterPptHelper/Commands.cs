@@ -123,8 +123,10 @@ namespace MasterPptHelper
                     items.Add(new NavItem {Number=song.Start,Badge="♪",Title=song.Display(En),Description=song.Range,Accent="#6FDDC1"});
                 foreach(var s in deck.Search(Model.Query)) {
                     var g=deck.Group(s.Number);
+                    int slot;
+                    string description=Deck.Match(s,Model.Query,En,out slot);
                     items.Add(new NavItem{Number=s.Number,Badge=s.Number.ToString(),Title=g.Known?g.Display(En):T("슬라이드 ","Slide ")+s.Number,
-                        Description=Deck.Match(s,Model.Query,En),Accent="#9BBEF8"});
+                        Description=description,Typeface=LyricFont.For(slot),Accent="#9BBEF8"});
                 }
             } else {
                 var list=set?setlist.Select(e=>e.Resolve(deck,Model.Target==null?"":Model.Target.Path)).ToList():deck.Songs.Where(g=>g.Known).ToList();

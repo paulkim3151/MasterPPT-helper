@@ -57,6 +57,7 @@ namespace MasterPptHelper
             Model=new OperatorModel(settings);
             using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
                 Window=(Window)XamlReader.Load(stream);
+            Window.FontFamily=LyricFont.Default.Family;
             Window.Width=Math.Max(Window.MinWidth,Math.Min(Window.Width,SystemParameters.WorkArea.Width-26));
             Window.Height=Math.Max(Window.MinHeight,Math.Min(Window.Height,SystemParameters.WorkArea.Height-28));
             if(SystemParameters.WorkArea.Width<1130 || SystemParameters.WorkArea.Height<700) Window.WindowState=WindowState.Maximized;
@@ -401,7 +402,7 @@ namespace MasterPptHelper
                 parts.Children.Clear();
                 foreach(var slide in song.Parts) {
                     var button=new Button{Tag=slide.Id,Margin=new Thickness(0,2,6,5),
-                        Padding=new Thickness(10,5,10,5),FontSize=13};
+                        Padding=new Thickness(10,5,10,5),FontSize=13,ToolTip=new ToolTip()};
                     button.Click+=delegate {FocusBoard();Choose(Model.Deck.Find((int)button.Tag));};
                     parts.Children.Add(button);
                 }
@@ -415,7 +416,12 @@ namespace MasterPptHelper
                 button.Content=p.PartLabel(En,false)+"    "+p.Number;
                 button.Foreground=Color(here?"#72EDC0":"#BED0EA");
                 button.Background=Color(here?"#15382F":"#202A3B");
-                button.ToolTip=Model.Caption(p);
+                var tip=(ToolTip)button.ToolTip;
+                var font=p.Lyric(Model.Language)=="" ? LyricFont.Default : LyricFont.For(Model.Language);
+                tip.FontFamily=font.Family;
+                tip.FlowDirection=font.Direction;
+                tip.FontSize=font.TipSize;
+                tip.Content=Model.Caption(p);
             }
         }
     }
