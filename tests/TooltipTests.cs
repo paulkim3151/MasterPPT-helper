@@ -58,6 +58,16 @@ namespace MasterPptHelper
                 pages.Count==686 && pages[0].Lyrics.Count==52 && pages.Skip(1).All(s=>s.Lyrics.Count==53) &&
                 pages.Sum(s=>s.Lyrics.Values.Count(t=>t!=""))==26064,"53-slot sample, including first slide without Garo");
             Check(deck.Search("शक्ति").Count()==27 && deck.At(40).Lyric(36).Contains("शक्ति"),"Nepali index and placeholder");
+            Check(deck.Search("예수 주님 같은").Any(s=>s.Number==2) &&
+                deck.Search("King Who is like").Any(s=>s.Number==2) &&
+                deck.At(2).Lyric(10).Contains("\n"),"search across lyric lines and preserve card line breaks");
+            // The first text box contains both Korean and English. Chinese is in a separate field.
+            Check(deck.Search("없네 My Savior").Any(s=>s.Number==2) &&
+                !deck.Search("earth 耶稣基督").Any(s=>s.Number==2),"search within one text box, never across fields");
+            Check(deck.Search("Jesus Christ My Glorious").Any(s=>s.Number==6) &&
+                deck.Search("Jesus Christ, My Glorious").Any(s=>s.Number==6) &&
+                !deck.Search("Jesus Christ! My Glorious").Any(s=>s.Number==6) &&
+                deck.Search("ملكي ربي يسوع").Any(s=>s.Number==31),"comma before line break and Arabic comma in sample");
             var v=new MainWindow(new Preferences{Language=36},false);
             try {
                 var probe=new PresentationProbe(System.IO.Path.GetFullPath(path),pages.Count,true);
@@ -110,7 +120,7 @@ namespace MasterPptHelper
                 slide.Lyrics[36]="शक्ति";slide.Lyrics[61]="क्योंकि";
                 slide.Lyrics[57]="മലയാളം";slide.Lyrics[62]="Garo";
                 foreach(var slot in Slot.All)if(!slide.Lyrics.ContainsKey(slot.Id))slide.Lyrics[slot.Id]=slot.English;
-                slide.SearchText=string.Join("\n",slide.Lyrics.Values);
+                slide.SetSearchFields(slide.Lyrics.Values);
                 v.ShowDocuments(new List<Document>{new Document{Key=1,Name="MasterPPT.pptx",Path="sample"}});
                 v.LoadPages(1,new List<Slide>{slide});
                 var board=(ListBox)v.Window.FindName("Board");

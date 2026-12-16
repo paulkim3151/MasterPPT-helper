@@ -56,6 +56,7 @@ namespace MasterPptHelper
             Click("Add",AddSong);Click("Remove",()=>EditSet(0));Click("Up",()=>EditSet(-1));Click("Down",()=>EditSet(1));
             Click("Import",()=>FileSet(false));Click("Export",()=>FileSet(true));
             Click("SearchGo",RunSearch);Click("CloseSearch",CloseSearch);
+            DataObject.AddPastingHandler(search,OnSearchPaste);
             search.TextChanged+=delegate {Visible("SearchHint",search.Text.Length==0);};
             search.GotKeyboardFocus+=delegate {Model.Digits="";UpdateStatus();};
             search.LostKeyboardFocus+=delegate {composing=false;Footer();};
@@ -90,6 +91,16 @@ namespace MasterPptHelper
             if(bridge!=null)bridge.Refresh();
             if(Model.Target==null) Message(T("열린 PowerPoint 문서를 확인하고 있습니다.","Checking open presentations."));
         }
+        static void OnSearchPaste(object sender,DataObjectPastingEventArgs e)
+        {
+            // A single-line WPF TextBox can discard everything after the first line.
+            string text;
+            try { text=e.DataObject.GetData(DataFormats.UnicodeText) as string; }
+            catch(System.Runtime.InteropServices.ExternalException) { e.CancelCommand();return; }
+            if(text==null || text.IndexOfAny(new[]{'\r','\n','\v','\u2028','\u2029'})<0)return;
+            e.DataObject=new DataObject(DataFormats.UnicodeText,Words.Clean(text));
+            e.FormatToApply=DataFormats.UnicodeText;
+        }
         void RunSearch()
         {
             Model.Query=Words.Clean(search.Text);
@@ -119,12 +130,13 @@ namespace MasterPptHelper
             Paint("Songs",tab==0);Paint("Setlist",tab==1);
             int pick=-1;
             if(searching) {
-                foreach(var song in deck.Songs.Where(s=>s.Known && Words.Clean(s.Title+" "+s.Subtitle).IndexOf(Model.Query,StringComparison.OrdinalIgnoreCase)>=0))
+                var query=new SearchQuery(Model.Query);
+                foreach(var song in deck.Songs.Where(s=>s.Known && query.IndexIn(Words.Clean(s.Title+" "+s.Subtitle))>=0))
                     items.Add(new NavItem {Number=song.Start,Badge="♪",Title=song.Display(En),Description=song.Range,Accent="#6FDDC1"});
-                foreach(var s in deck.Search(Model.Query)) {
+                foreach(var s in deck.Search(query)) {
                     var g=deck.Group(s.Number);
                     int slot;
-                    string description=Deck.Match(s,Model.Query,En,out slot);
+                    string description=Deck.Match(s,query,En,out slot);
                     items.Add(new NavItem{Number=s.Number,Badge=s.Number.ToString(),Title=g.Known?g.Display(En):T("슬라이드 ","Slide ")+s.Number,
                         Description=description,Typeface=LyricFont.For(slot),Accent="#9BBEF8"});
                 }

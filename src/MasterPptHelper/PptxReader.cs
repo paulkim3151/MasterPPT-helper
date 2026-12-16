@@ -102,7 +102,7 @@ namespace MasterPptHelper
             var fields=new List<string>();
             foreach(var s in root.Descendants().Where(el=>el.Name==P+"sp" || el.Name==A+"tc")) {
                 string text=Text(s);
-                if(text.Length!=0) fields.Add(Words.Clean(text));
+                if(text.Length!=0) fields.Add(text);
                 var idx=Index(s);
                 if(!slots.Contains(idx)) continue;
                 var name=s.Descendants(P+"cNvPr").FirstOrDefault();
@@ -112,7 +112,7 @@ namespace MasterPptHelper
                 slide.Lyrics[idx]=text;
                 slide.ShapeSlots[shapeId]=idx;
             }
-            slide.SearchText=string.Join("\n",fields);
+            slide.SetSearchFields(fields);
             return slide;
         }
         List<Slide> ReadSlides()

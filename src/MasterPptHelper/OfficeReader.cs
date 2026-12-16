@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace MasterPptHelper
@@ -81,9 +80,9 @@ namespace MasterPptHelper
                 dynamic table=shape.Table;
                 int rows=table.Rows.Count,cols=table.Columns.Count;
                 for(int r=1;r<=rows;r++) for(int c=1;c<=cols;c++)
-                    lines.Add(Words.Clean((string)table.Cell(r,c).Shape.TextFrame.TextRange.Text));
+                    lines.Add((string)table.Cell(r,c).Shape.TextFrame.TextRange.Text);
             } else if((int)shape.HasTextFrame==-1) {
-                lines.Add(Words.Clean((string)shape.TextFrame.TextRange.Text));
+                lines.Add((string)shape.TextFrame.TextRange.Text);
             }
         }
         public Slide Read(dynamic source,int index,int id,Slide old)
@@ -114,11 +113,11 @@ namespace MasterPptHelper
                     if(slot>0 && (int)shape.Type==14 && (int)shape.PlaceholderFormat.Type==2) {
                         string text=Words.Lines((string)shape.TextFrame.TextRange.Text);
                         page.Lyrics[slot]=text;page.ShapeSlots[shapeId]=slot;
-                        lines.Add(Words.Clean(text));
+                        lines.Add(text);
                     } else ReadShape(shape,lines,0);
                 } catch(COMException ex) {if(IsBusy(ex)) throw;}
             }
-            page.SearchText=string.Join("\n",lines.Where(t=>t.Length!=0));
+            page.SetSearchFields(lines);
             return page;
         }
         public static bool IsBusy(COMException ex)

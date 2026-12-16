@@ -32,6 +32,56 @@ namespace MasterPptHelper
         }
     }
 
+    internal sealed class SearchQuery
+    {
+        readonly string text,first;
+        static bool IsMark(string s,int i)
+        {
+            return char.IsPunctuation(s,i) || char.IsSymbol(s,i);
+        }
+        public SearchQuery(string query)
+        {
+            text=Words.Clean(query);
+            // Explicit punctuation or symbols make the entire phrase literal.
+            if(text.Length<2)return;
+            for(int i=0;i<text.Length;i++)if(IsMark(text,i))return;
+            first=text.Substring(0,1);
+        }
+
+        // Return an offset into the original text so previews retain punctuation.
+        public int IndexIn(string content)
+        {
+            if(text.Length==0 || text.Length>content.Length)return -1;
+            if(first==null)return content.IndexOf(text,StringComparison.OrdinalIgnoreCase);
+            int start=0;
+            while(start<=content.Length-text.Length) {
+                start=content.IndexOf(first,start,StringComparison.OrdinalIgnoreCase);
+                if(start<0)return -1;
+                if(MatchesFrom(content,start+1))return start;
+                start++;
+            }
+            return -1;
+        }
+        bool MatchesFrom(string content,int pos)
+        {
+            for(int i=1;i<text.Length;i++) {
+                bool space=text[i]==' ';
+                int before=pos;
+                // A space may span punctuation and spaces, never the newline between fields.
+                while(pos<content.Length && ((space && content[pos]==' ') || IsMark(content,pos)))
+                    pos+=char.IsSurrogatePair(content,pos)?2:1;
+                if(space) {
+                    if(pos==before)return false;
+                    continue;
+                }
+                if(pos>=content.Length || (content[pos]!=text[i] &&
+                    string.Compare(content,pos,text,i,1,StringComparison.OrdinalIgnoreCase)!=0))return false;
+                pos++;
+            }
+            return true;
+        }
+    }
+
     internal sealed class Slot
     {
         public const int Burmese=20;
@@ -128,7 +178,18 @@ namespace MasterPptHelper
     internal sealed class Slide
     {
         public int Id, Number;
-        public string Section = "", SectionKey = "", SearchText = "";
+        public string Section = "", SectionKey = "";
+        string searchText = "";
+        public string SearchText
+        {
+            get { return searchText; }
+            set { searchText=Words.Clean(value); }
+        }
+        public void SetSearchFields(IEnumerable<string> fields)
+        {
+            // Fold line breaks within each field. Keep translations and table cells separate.
+            searchText=string.Join("\n",fields.Select(Words.Clean).Where(t=>t.Length!=0));
+        }
         public bool Pending;
         public Dictionary<int,string> Lyrics = new Dictionary<int,string>();
         public Dictionary<int,int> ShapeSlots = new Dictionary<int,int>();
@@ -242,30 +303,30 @@ namespace MasterPptHelper
 
         public IEnumerable<Slide> Search(string query)
         {
-            string needle=Words.Clean(query);
-            if(needle.Length==0) yield break;
-            foreach(var s in Slides) {
-                if(s.SearchText.IndexOf(needle,StringComparison.OrdinalIgnoreCase)>=0)
-                    yield return s;
-            }
+            return Search(new SearchQuery(query));
         }
 
-        public static string Match(Slide slide, string query, bool en, out int slot)
+        public IEnumerable<Slide> Search(SearchQuery query)
         {
-            var text=Words.Clean(query);
+            return Slides.Where(s=>query.IndexIn(s.SearchText)>=0);
+        }
+
+        public static string Match(Slide slide, SearchQuery query, bool en, out int slot)
+        {
             slot=0;
             foreach (var language in Slot.All) {
                 string line=Words.Clean(slide.Lyric(language.Id));
-                if(line.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0) {
+                int index=query.IndexIn(line);
+                if(index>=0) {
                     slot=language.Id;
-                    return language.Label(en)+"  ·  "+Excerpt(line,text);
+                    return language.Label(en)+"  ·  "+Excerpt(line,index);
                 }
             }
-            return Excerpt(slide.SearchText,text);
+            return Excerpt(slide.SearchText,query.IndexIn(slide.SearchText));
         }
-        private static string Excerpt(string content,string query)
+        private static string Excerpt(string content,int index)
         {
-            var start=Math.Max(0,content.IndexOf(query,StringComparison.OrdinalIgnoreCase)-12);
+            var start=Math.Max(0,index-12);
             return (start>0?"…":"")+Words.Clean(content.Substring(start,Math.Min(100,content.Length-start)));
         }
     }

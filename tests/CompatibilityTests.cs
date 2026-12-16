@@ -46,7 +46,7 @@ namespace MasterPptHelper
         static void SimulateOffice(string version,bool restricted)
         {
             var page=new {SlideIndex=1,SlideID=301,Tags=new OneBased(),Shapes=new OneBased(
-                new {Id=11,Type=17,HasTable=0,HasTextFrame=-1,TextFrame=new {TextRange=new {Text="로컬 저장 없이 Live"}}})};
+                new {Id=11,Type=17,HasTable=0,HasTextFrame=-1,TextFrame=new {TextRange=new {Text="로컬\r저장\v없이\r\nLive"}}})};
             var doc=new {Name="예배.pptx",FullName="https://example.invalid/예배.pptx",Saved=-1,
                 Slides=new OneBased(page),Windows=new OneBased()};
             var view=new ShowView{State=3,Slide=page};
@@ -87,9 +87,9 @@ namespace MasterPptHelper
         }
         static Slide SampleSlide(int i)
         {
-            var s=new Slide{Id=300+i,Number=i,Section="여러 언어 예시\nSample multilingual title",SectionKey="song",
-                SearchText="한글 가사\nHello from the choir\nمرحبا"};
+            var s=new Slide{Id=300+i,Number=i,Section="여러 언어 예시\nSample multilingual title",SectionKey="song"};
             s.Lyrics[10]="한글 가사";s.Lyrics[11]="Hello from the choir";s.Lyrics[23]="مرحبا";
+            s.SetSearchFields(s.Lyrics.Values);
             s.Tags["PART"]="C1";s.Tags["PART_PAGE"]="1";s.Tags["PART_TOTAL"]="1";s.Tags["OCCURRENCE"]=i.ToString();
             return s;
         }

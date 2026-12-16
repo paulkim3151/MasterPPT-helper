@@ -65,7 +65,7 @@ namespace MasterPptHelper
         }
         static void DegradedMode()
         {
-            var first=new Slide{Number=1,Id=501,SearchText="야외 집회 Outdoor"};
+            var first=new Slide{Number=1,Id=501,SearchText="야외 집회\nOutdoor"};
             var second=new Slide{Number=2,Id=502};
             var m=new OperatorModel(new Preferences());
             m.Reset(new Document{Key=3,Name="Test"});
@@ -74,6 +74,7 @@ namespace MasterPptHelper
             Check(m.Make(ActionKind.Start).Id==first.Id,"first slide by default without metadata");
             Check(!m.FocusSong.Known && m.Deck.Languages.Count==0 && !second.Blank && m.Caption(first)=="언어 정보 없음","no metadata or language map");
             Check(m.Deck.Search("outdoor").Single()==first && m.Caption(second)=="표시할 텍스트 없음","plain text and images");
+            Check(m.Deck.Search("집회 Outdoor").Single()==first,"line feed in plain text matches one space");
             m.Confirm(new LiveState{Session=3,SlideId=501,Index=1,State=1});
             Check(m.Choose(second,true).Id==502 && m.Step(1).Kind==ActionKind.Next,"metadata-independent controls");
             m.Confirm(new LiveState{Session=3,SlideId=501,Index=1,State=3});
@@ -83,6 +84,47 @@ namespace MasterPptHelper
             m.Choose(first);
             m.Confirm(new LiveState{Session=4,SlideId=501,Index=1,State=3});
             Check(m.CueId==0,"cue cannot cross shows");
+        }
+        static void PunctuationSearch()
+        {
+            var slides=new List<Slide>();
+            foreach(string line in new[]{"안녕,\n하세요","안녕 하세요","안녕，하세요","안녕!\n하세요","안녕, 하세요 안녕 하세요"}) {
+                var s=SampleSlide(slides.Count+1);
+                s.SectionKey=s.Number.ToString();
+                s.Section=s.Number==1?"찬양, 제목":"찬양 제목";
+                s.Lyrics[10]=line;
+                s.SetSearchFields(s.Lyrics.Values);
+                slides.Add(s);
+            }
+            var deck=new Deck(slides);
+            Check(deck.Search("안녕 하세요").SequenceEqual(slides),"literal and punctuation variants once per slide");
+            Check(deck.Search("안녕, 하세요").Select(s=>s.Number).SequenceEqual(new[]{1,5}) &&
+                deck.Search("안녕! 하세요").Single().Number==4 && deck.Search(",").Count()==2,
+                "typed punctuation is literal including punctuation-only queries");
+            Check(new SearchQuery("dont stop").IndexIn("Don’t—stop")==0 &&
+                new SearchQuery("찬양 예배").IndexIn("찬양 ♪ 예배")==0 &&
+                new SearchQuery("찬양 + 예배").IndexIn("찬양 ♪ 예배")==-1 &&
+                new SearchQuery("안녕 하세요").IndexIn("안녕하세요")==-1,"symbols, apostrophes and word boundaries");
+            var fields=new Slide{SearchText=new string('가',150)+" 안녕, 하세요"};
+            int slot;
+            Check(Deck.Match(fields,new SearchQuery("안녕 하세요"),false,out slot).Contains("안녕, 하세요") &&
+                slot==0 && !deck.Search("하세요 Hello").Any(),"original excerpt offset and separate language fields");
+            var v=new MainWindow(new Preferences{Language=11},false);
+            try {
+                v.ShowDocuments(new List<Document>{new Document{Key=1,Name="MasterPPT.pptx",Path="sample"}});
+                v.LoadPages(1,slides);
+                var search=(TextBox)v.Window.FindName("Search");
+                var nav=(ListBox)v.Window.FindName("Nav");
+                search.Text="안녕 하세요";Click(v,"SearchGo");
+                Check(nav.Items.Count==5 && ((NavItem)nav.Items[0]).Description.Contains("한국어  ·  안녕, 하세요"),
+                    "relaxed UI results keep original punctuation and matched language");
+                search.Text="안녕, 하세요";Click(v,"SearchGo");
+                Check(nav.Items.Count==2,"explicit comma restricts UI results");
+                search.Text="찬양 제목";Click(v,"SearchGo");
+                Check(nav.Items.Count==5,"song titles accept omitted comma");
+                search.Text="찬양, 제목";Click(v,"SearchGo");
+                Check(nav.Items.Count==1 && ((NavItem)nav.Items[0]).Badge=="♪","explicit comma restricts song titles");
+            } finally {v.Window.Close();}
         }
         static void VerifyModel(Deck d,bool tags)
         {
@@ -95,6 +137,9 @@ namespace MasterPptHelper
             Check(d.Slides.Count(s=>s.Part!="")== (tags?79:0),"partial / missing tags");
             Check(d.Search("아바 아바 아바").Select(x=>x.Number).SequenceEqual(tags?new[]{59,63}:new[]{46,50}),"Korean search");
             Check(d.Search("Abba   aBba Abba").Count()==2,"case and whitespace normalized");
+            Check(new[]{" ","\n","\r\n","\r","\v"," \n\t "}.All(separator=>
+                d.Search("아바"+separator+"온 세상의 왕").Select(s=>s.Number).SequenceEqual(tags?new[]{59,63}:new[]{46,50})),
+                "two-line Korean lyric matches space, line breaks and mixed whitespace");
             Check(d.At(Words.Number("0"))==null && d.At(count+1)==null && Words.Number("100000000000")==0,"invalid numbers");
             var m=new OperatorModel(new Preferences());
             m.Reset(new Document{Key=1,Name="file",Path="file",Version="14.0"});
@@ -177,9 +222,17 @@ namespace MasterPptHelper
             v.ShowPlayback(10,v.Model.Live);
             Pump(4100);
             Render(v,"live",1512,905);
-            ((TextBox)v.Window.FindName("Search")).Text="아바 아바 아바";
+            picker.SelectedValue=11;
+            var search=(TextBox)v.Window.FindName("Search");
+            var paste=new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText,"아바 아바 아바\r\n온 세상의 왕"),false,DataFormats.UnicodeText);
+            search.RaiseEvent(paste);
+            search.Text=(string)paste.DataObject.GetData(paste.FormatToApply);
+            Check(search.Text=="아바 아바 아바 온 세상의 왕" && v.Model.Query=="","multiline paste keeps both lines and waits for search");
             Click(v,"SearchGo");
-            Check(((ListBox)v.Window.FindName("Nav")).Items.Count==2,"search results in UI");
+            var hits=((ListBox)v.Window.FindName("Nav")).Items.Cast<NavItem>().ToList();
+            Check(v.Model.Language==11 && hits.Select(h=>h.Number).SequenceEqual(new[]{59,63}) &&
+                hits.All(h=>h.Description.Contains("한국어") && h.Description.Contains(search.Text)),
+                "Korean multiline results and excerpts while English lyrics selected");
             ((ListBox)v.Window.FindName("Nav")).SelectedIndex=0;
             Check(v.Model.FocusNumber==59 && v.Model.Live.Index==660,"search browsing keeps live state");
             v.Model.Digits="";
@@ -206,6 +259,7 @@ namespace MasterPptHelper
                 VerifyModel(new Deck(a),true);
                 VerifyModel(new Deck(PptxReader.Read(args[1])),false);
                 DegradedMode();
+                PunctuationSearch();
                 FontTests();
                 TooltipTests(a);
                 ScrollTests(a);
