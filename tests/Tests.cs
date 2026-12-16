@@ -1,0 +1,185 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace MasterPptHelper
+{
+    internal static partial class Tests
+    {
+        static string work=AppDomain.CurrentDomain.BaseDirectory;
+        static void Check(bool condition,string label) {
+            if(!condition)throw new InvalidOperationException("FAIL "+label);
+            Console.WriteLine("PASS "+label);
+        }
+        static void Pump(int ms) {
+            var frame=new DispatcherFrame();
+            var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(ms)};
+            timer.Tick+=delegate {timer.Stop();frame.Continue=false;};
+            timer.Start();Dispatcher.PushFrame(frame);
+        }
+        static void Render(MainWindow main,string name,int w,int h)
+        {
+            var root=(Grid)main.Window.Content;
+            root.Width=w;root.Height=h;
+            var bounds=new Size(w,h);
+            for(int i=0;i<3;i++) {
+                root.Measure(bounds);root.Arrange(new Rect(bounds));root.UpdateLayout();
+                Pump(125);
+            }
+            var image=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+            image.Render(root);
+            var encoder=new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using(var f=File.Create(Path.Combine(work,name+".png")))encoder.Save(f);
+            Console.WriteLine("RENDER "+name);
+        }
+        static void Click(MainWindow v,string name) {
+            var b=(Button)v.Window.FindName(name);
+            Check(b.IsEnabled && b.Visibility==Visibility.Visible,"button "+name);
+            b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,b));
+        }
+        static void KeyPress(MainWindow v,Key key)
+        {
+            var handle=new WindowInteropHelper(v.Window).EnsureHandle();
+            var e=new KeyEventArgs(Keyboard.PrimaryDevice,HwndSource.FromHwnd(handle),Environment.TickCount,key)
+                {RoutedEvent=Keyboard.PreviewKeyDownEvent};
+            v.Window.RaiseEvent(e);
+            Check(e.Handled,"key "+key);
+        }
+        static IEnumerable<T> Descendants<T>(DependencyObject parent) where T:DependencyObject
+        {
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){
+                var child=VisualTreeHelper.GetChild(parent,i);
+                if(child is T)yield return (T)child;
+                foreach(var item in Descendants<T>(child))yield return item;
+            }
+        }
+        static void DegradedMode()
+        {
+            var first=new Slide{Number=1,Id=501,SearchText="야외 집회 Outdoor"};
+            var second=new Slide{Number=2,Id=502};
+            var m=new OperatorModel(new Preferences());
+            m.Reset(new Document{Key=3,Name="Test"});
+            m.Replace(new Deck(new[]{first,second}));
+            Check(!m.FocusSong.Known && m.Deck.Languages.Count==0 && !second.Blank && m.Caption(first)=="언어 정보 없음","no metadata or language map");
+            Check(m.Deck.Search("outdoor").Single()==first && m.Caption(second)=="표시할 텍스트 없음","plain text and images");
+            m.Confirm(new LiveState{Session=3,SlideId=501,Index=1,State=1});
+            Check(m.Choose(second,true).Id==502 && m.Step(1).Kind==ActionKind.Next,"metadata-independent controls");
+            m.Confirm(new LiveState{Session=3,SlideId=501,Index=1,State=3});
+            m.Choose(second);m.Digits="2";
+            m.Replace(new Deck(new[]{first}));
+            Check(m.CueId==0 && m.Digits=="","removing destination cancels cue and input");
+            m.Choose(first);
+            m.Confirm(new LiveState{Session=4,SlideId=501,Index=1,State=3});
+            Check(m.CueId==0,"cue cannot cross shows");
+        }
+        static void VerifyModel(Deck d,bool tags)
+        {
+            int count=tags?686:620;
+            Check(d.Slides.Count==count && d.Songs.Count==(tags?48:42),"slide and song counts");
+            Console.WriteLine("Languages: "+string.Join(",",d.Languages.Select(s=>s.Id)));
+            Check(d.Languages.Count==18 && d.Slides.All(s=>s.Lyrics.Count==18),"layout language maps");
+            Check(d.Slides.Count(s=>s.Blank)==(tags?79:72),"blanks remain numbered");
+            Check(d.Slides.Count(s=>s.Part!="")== (tags?79:0),"partial / missing tags");
+            Check(d.Search("아바 아바 아바").Select(x=>x.Number).SequenceEqual(tags?new[]{59,63}:new[]{46,50}),"Korean search");
+            Check(d.Search("Abba   aBba Abba").Count()==2,"case and whitespace normalized");
+            Check(d.At(Words.Number("0"))==null && d.At(count+1)==null && Words.Number("100000000000")==0,"invalid numbers");
+            var m=new OperatorModel(new Preferences());
+            m.Reset(new Document{Key=1,Name="file",Path="file",Version="14.0"});
+            m.Replace(d);
+            Check(m.Choose(d.At(42))==null && m.FocusNumber==42,"preview only");
+            m.Confirm(new LiveState{SlideId=d.At(42).Id,Index=42,Session=3,State=1});
+            Check(m.Choose(d.At(43),true).ExpectedNumber==43 && m.Live.Index==42,"navigate by number without guessing current slide");
+            m.Confirm(new LiveState{SlideId=d.At(42).Id,Index=42,Session=3,State=3});
+            Check(m.Choose(d.At(50))==null && m.Step(1)==null && m.CueId==d.At(51).Id,"black preview and step");
+            Check(m.Toggle().Id==m.CueId && m.Toggle().Kind==ActionKind.Resume,"queued resume");
+            m.Confirm(new LiveState{SlideId=d.At(42).Id,Index=42,Session=3,State=1});
+            Check(m.CueId==0,"external resume cancels cue");
+            var item=SetEntry.Capture(d.Group(42),d,"file");
+            Check(item.Resolve(d,"file")==d.Group(42) && (item.Resolve(d,"other")!=null)==tags,"setlist resolution");
+            var path=Path.Combine(work,"setlist-test.json");
+            JsonFile.Write(path,new List<SetEntry>{item,item});
+            var stored=JsonFile.Read<List<SetEntry>>(path);
+            Check(stored.Count==2 && stored[1].Resolve(d,"file")!=null,"duplicate song round trip");
+        }
+        static void Screens(List<Slide> tagged)
+        {
+            var v=new MainWindow(new Preferences(),false);
+            Check(v.Window.FontFamily.Source.StartsWith("Pretendard"),"Pretendard first in UI font family");
+            Render(v,"empty",1260,730);
+            var doc=new Document{Key=10,Name="MasterPPT-48songs-Tags.pptx",Path="sample",Version="14.0"};
+            var combo=(ComboBox)v.Window.FindName("Documents");
+            combo.ItemsSource=new[]{doc};combo.SelectedIndex=0;
+            v.LoadPages(10,tagged);
+            var board=(ListBox)v.Window.FindName("Board");
+            Render(v,"first",1400,830);
+            Check(((TextBlock)v.Window.FindName("Heading")).FontFamily.Source.StartsWith("Pretendard") &&
+                ((Button)v.Window.FindName("StartStop")).FontFamily.Source.StartsWith("Pretendard") &&
+                ((TextBox)v.Window.FindName("Search")).FontFamily.Source.StartsWith("Pretendard"),"heading, buttons, search inherit Pretendard");
+            Check(board.Items.Count==138,"rows");
+            var cards=Descendants<Button>(board).Where(b=>b.Tag is Card).ToList();
+            Check(cards.Count>3 && cards.Count<100,"virtualized board");
+            var card=cards.Single(b=>((Card)b.Tag).Number==3);
+            card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,card));
+            Check(v.Model.FocusNumber==3 && !v.Model.Live.On,"click a card while show is stopped");
+            KeyPress(v,Key.NumPad4);KeyPress(v,Key.D2);KeyPress(v,Key.Enter);
+            Check(v.Model.FocusNumber==42 && v.Model.Digits=="","number pad and regular enter");
+            KeyPress(v,Key.D7);KeyPress(v,Key.D5);KeyPress(v,Key.Back);KeyPress(v,Key.Escape);
+            Check(v.Model.FocusNumber==42 && v.Model.Digits=="","cancel numeric input");
+            var picker=(ComboBox)v.Window.FindName("Language");
+            picker.SelectedIndex=1;
+            Check(v.Model.Caption(tagged[41])==tagged[41].Lyric(11),"operator language change");
+            picker.SelectedIndex=0;
+            foreach(var n in new[]{1,39,648,54,667}) {
+                v.Model.FocusNumber=n;
+                Click(v,"Add");
+            }
+            Click(v,"Setlist");
+            Click(v,"Up");Click(v,"Down");
+            Check(v.Model.Settings.Setlist.Last().StartId==tagged[666].Id,"set order");
+            v.ShowPlayback(10,new LiveState{Session=3,SlideId=tagged[659].Id,Index=660,State=1});
+            v.Model.Digits="664";
+            Click(v,"ZoomIn");Click(v,"ZoomOut");
+            v.ShowPlayback(10,v.Model.Live);
+            Pump(4100);
+            Render(v,"live",1512,905);
+            ((TextBox)v.Window.FindName("Search")).Text="아바 아바 아바";
+            Click(v,"SearchGo");
+            Check(((ListBox)v.Window.FindName("Nav")).Items.Count==2,"search results in UI");
+            ((ListBox)v.Window.FindName("Nav")).SelectedIndex=0;
+            Check(v.Model.FocusNumber==59 && v.Model.Live.Index==660,"search browsing keeps live state");
+            v.Model.Digits="";
+            Click(v,"UiLang");
+            Render(v,"search",1040,655);
+            v.Window.Close();
+        }
+        [STAThread] public static int Main(string[] args)
+        {
+            try {
+                var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+                if(args.Length==3 && args[0]=="--edges") { EdgeSuite(args[1],args[2]);app.Shutdown();return 0; }
+                if(args.Length==3 && args[0]=="--office-edges") { OfficeEdges(args[1],args[2]);app.Shutdown();return 0; }
+                if(args.Length==1 && args[0]=="--office") { OfficeTest();app.Shutdown();return 0; }
+                if(args.Length<2)throw new Exception("Provide tagged and untagged MasterPPT paths.");
+                var timer=Stopwatch.StartNew();
+                var a=PptxReader.Read(args[0]);
+                Console.WriteLine("Read 48 songs in "+timer.ElapsedMilliseconds+"ms");
+                VerifyModel(new Deck(a),true);
+                VerifyModel(new Deck(PptxReader.Read(args[1])),false);
+                DegradedMode();
+                Screens(a);
+                app.Shutdown();
+                return 0;
+            } catch(Exception ex){Console.Error.WriteLine(ex);return 1;}
+        }
+    }
+}

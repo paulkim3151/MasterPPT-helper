@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace MasterPptHelper
+{
+    internal static class Words
+    {
+        private static readonly Regex Spaces = new Regex(@"\s+", RegexOptions.Compiled);
+        public static string Clean(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            try { s = s.Normalize(); } catch (ArgumentException) { }
+            return Spaces.Replace(s, " ").Trim();
+        }
+
+        public static string Lines(string s)
+        {
+            return (s ?? "").Replace("\r\n", "\n").Replace('\r','\n').Replace('\v','\n').Trim();
+        }
+
+        public static int Number(string s)
+        {
+            int n;
+            return int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out n) && n > 0 ? n : 0;
+        }
+    }
+
+    internal sealed class Slot
+    {
+        public int Id;
+        public string English, Korean;
+        public string Label(bool en) { return en ? English : Korean; }
+        public bool Rtl { get { return Id == 21 || Id == 23; } }
+
+        private Slot(int id, string ko, string en) { Id=id; Korean=ko; English=en; }
+        public static readonly Slot[] All = {
+            new Slot(10,"한국어","Korean"), new Slot(11,"영어","English"),
+            new Slot(12,"중국어 간체","Chinese (Simplified)"), new Slot(13,"중국어 번체","Chinese (Traditional)"),
+            new Slot(14,"러시아어","Russian"), new Slot(18,"베트남어","Vietnamese"),
+            new Slot(19,"일본어","Japanese"), new Slot(21,"우르두어","Urdu"),
+            new Slot(22,"라오어","Lao"), new Slot(23,"아랍어","Arabic"),
+            new Slot(31,"인도네시아어","Indonesian"), new Slot(32,"우즈베크어 (라틴)","Uzbek (Latin)"),
+            new Slot(33,"우즈베크어 (키릴)","Uzbek (Cyrillic)"), new Slot(41,"카자흐어","Kazakh"),
+            new Slot(44,"포르투갈어","Portuguese"), new Slot(47,"벵골어","Bengali"),
+            new Slot(53,"카시어","Khasi"), new Slot(55,"히브리 독음","Hebrew Transliteration")
+        };
+
+        public static bool Matches(int idx, string prompt)
+        {
+            string text = Words.Clean(prompt);
+            var slot = All.FirstOrDefault(s => s.Id == idx);
+            return slot != null && (text.StartsWith(slot.English, StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith(slot.Korean, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    // Snapshots are published to the UI only after their dictionaries have been filled.
+    internal sealed class Slide
+    {
+        public int Id, Number;
+        public string Section = "", SectionKey = "", SearchText = "";
+        public bool Pending;
+        public Dictionary<int,string> Lyrics = new Dictionary<int,string>();
+        public Dictionary<int,int> ShapeSlots = new Dictionary<int,int>();
+        public Dictionary<string,string> Tags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        public static readonly string[] TagNames = { "WSONG_VERSION","SONG_ID","SLIDE_TYPE","PART","OCCURRENCE","PART_PAGE","PART_TOTAL" };
+
+        public string Get(string name)
+        {
+            string value;
+            return Tags.TryGetValue(name, out value) ? (value ?? "").Trim() : "";
+        }
+        public string Lyric(int slot) { string v; return Lyrics.TryGetValue(slot,out v) ? v : ""; }
+        public bool Supported { get { return Get("WSONG_VERSION")=="" || Get("WSONG_VERSION")=="1"; } }
+        public string SongId { get { return Supported ? Get("SONG_ID") : ""; } }
+        public bool Blank
+        {
+            get { return !Pending && SearchText.Length == 0 && ((Supported && Get("SLIDE_TYPE")=="BLANK") ||
+                (Lyrics.Count>0 && Get("SLIDE_TYPE")!="LYRIC")); }
+        }
+        public string Part
+        {
+            get { string p = Supported ? Get("PART") : ""; return p.Length<=20 && p.IndexOfAny(new[]{'\n','\r'})<0 ? p : ""; }
+        }
+        public int Occurrence { get { return Words.Number(Get("OCCURRENCE")); } }
+        public int PartPage { get { return Words.Number(Get("PART_PAGE")); } }
+        public int PartTotal { get { return Words.Number(Get("PART_TOTAL")); } }
+        public bool PartStart { get { return Part!="" && PartPage==1 && Occurrence>0 && PartTotal>0; } }
+        public string PartLabel(bool en, bool pages)
+        {
+            if(Part=="") return "";
+            string repeat=Occurrence>1 ? (en ? " · #"+Occurrence : " · "+Occurrence+"회") : "";
+            return Part+repeat+(pages && PartPage>0 && PartPage<=PartTotal ? "   "+PartPage+"/"+PartTotal : "");
+        }
+
+        public Slide At(int index, string sectionKey, string section)
+        {
+            var copy = (Slide)MemberwiseClone();
+            copy.Number=index; copy.SectionKey=sectionKey; copy.Section=section;
+            return copy;
+        }
+
+        public bool SameContent(Slide other)
+        {
+            return other!=null && Pending==other.Pending && Id==other.Id && Number==other.Number &&
+                Section==other.Section && SectionKey==other.SectionKey && SearchText==other.SearchText &&
+                ShapeSlots.Count==other.ShapeSlots.Count && ShapeSlots.All(k=>other.ShapeSlots.ContainsKey(k.Key) && other.ShapeSlots[k.Key]==k.Value) &&
+                Lyrics.Count==other.Lyrics.Count && Lyrics.All(k=>other.Lyrics.ContainsKey(k.Key) && other.Lyric(k.Key)==k.Value)
+                && TagNames.All(k=>Get(k)==other.Get(k));
+        }
+    }
+
+    internal sealed class Song
+    {
+        public int Start, End, FirstLyric;
+        public string Id="", Title="", Subtitle="", FirstLine="";
+        public bool Known { get { return Id!="" || Title!=""; } }
+        public string Range { get { return Start==End ? Start.ToString() : Start+" – "+End; } }
+        public string Display(bool en)
+        {
+            return en && Subtitle!="" ? Subtitle : Title!="" ? Title : Id.Replace('_',' ');
+        }
+        public readonly List<Slide> Parts = new List<Slide>();
+    }
+
+    internal sealed class Deck
+    {
+        public readonly List<Slide> Slides;
+        public readonly List<Song> Songs = new List<Song>();
+        public readonly List<Slot> Languages = new List<Slot>();
+        readonly Dictionary<int,Slide> byId = new Dictionary<int,Slide>();
+        readonly Song[] groups;
+        public Slide At(int number) { return number>0 && number<=Slides.Count ? Slides[number-1] : null; }
+        public Slide Find(int id) { Slide s; return id>0 && byId.TryGetValue(id,out s) ? s : null; }
+        public Song Group(int number) { return number>0 && number<=groups.Length ? groups[number-1] : null; }
+
+        public Deck(IEnumerable<Slide> slides)
+        {
+            Slides = slides.ToList();
+            groups=new Song[Slides.Count];
+            var langs=new HashSet<int>();
+            Song song=null;
+            string previous=null;
+            foreach (var slide in Slides) {
+                if(slide.Id>0) byId[slide.Id]=slide;
+                langs.UnionWith(slide.Lyrics.Keys);
+                string key=slide.SectionKey!="" ? "section:"+slide.SectionKey : "song:"+slide.SongId;
+                if(previous!=key || (song!=null && song.Id!="" && slide.SongId!="" && song.Id!=slide.SongId)) {
+                    var names=Words.Lines(slide.Section).Split('\n');
+                    song=new Song { Start=slide.Number, Title=names[0].Trim(), Subtitle=names.Length>1 ? names[1].Trim() : "" };
+                    Songs.Add(song);
+                    previous=key;
+                }
+                if(slide.SongId!="") song.Id=slide.SongId;
+                song.End=slide.Number;
+                if(song.FirstLyric==0 && !slide.Blank && slide.SearchText!="") {
+                    song.FirstLyric=slide.Number;
+                    song.FirstLine=Words.Clean(slide.Lyric(10)!="" ? slide.Lyric(10) : slide.Lyric(11));
+                }
+                if(slide.PartStart) song.Parts.Add(slide);
+                groups[slide.Number-1]=song;
+            }
+            // Retain page labels, but withhold ambiguous jump buttons after copying or editing slides.
+            foreach(var group in Songs) {
+                var duplicates=group.Parts.GroupBy(p=>new {Name=p.Part.ToUpperInvariant(),p.Occurrence})
+                    .Where(g=>g.Count()>1).SelectMany(g=>g);
+                var unsafeStarts=new HashSet<Slide>(duplicates);
+                group.Parts.RemoveAll(p=>unsafeStarts.Contains(p) || p.PartTotal>group.End-p.Number+1);
+            }
+            Languages.AddRange(Slot.All.Where(s=>langs.Contains(s.Id)));
+        }
+
+        public IEnumerable<Slide> Search(string query)
+        {
+            string needle=Words.Clean(query);
+            if(needle.Length==0) yield break;
+            foreach(var s in Slides) {
+                if(s.SearchText.IndexOf(needle,StringComparison.OrdinalIgnoreCase)>=0)
+                    yield return s;
+            }
+        }
+
+        public static string Match(Slide slide, string query, bool en)
+        {
+            var text=Words.Clean(query);
+            foreach (var language in Slot.All) {
+                string line=Words.Clean(slide.Lyric(language.Id));
+                if(line.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0)
+                    return language.Label(en)+"  ·  "+Excerpt(line,text);
+            }
+            return Excerpt(slide.SearchText,text);
+        }
+        private static string Excerpt(string content,string query)
+        {
+            var start=Math.Max(0,content.IndexOf(query,StringComparison.OrdinalIgnoreCase)-12);
+            return (start>0?"…":"")+Words.Clean(content.Substring(start,Math.Min(100,content.Length-start)));
+        }
+    }
+}

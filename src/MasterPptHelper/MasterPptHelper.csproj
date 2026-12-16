@@ -1,0 +1,48 @@
+<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Platform Condition="'$(Platform)' == ''">AnyCPU</Platform>
+    <ProjectGuid>{17A3A17D-307A-40BA-8F76-6E152F62496A}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>MasterPptHelper</RootNamespace>
+    <AssemblyName>MasterPPT.Helper</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <Prefer32Bit>false</Prefer32Bit>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <CodePage>65001</CodePage>
+    <ApplicationIcon>Helper.ico</ApplicationIcon>
+    <OutputPath>..\..\.codex-work\vs\$(Configuration)\</OutputPath>
+    <BaseIntermediateOutputPath>..\..\.codex-work\obj\</BaseIntermediateOutputPath>
+    <Optimize Condition="'$(Configuration)'=='Release'">true</Optimize>
+    <DebugSymbols Condition="'$(Configuration)'=='Debug'">true</DebugSymbols>
+    <DebugType Condition="'$(Configuration)'=='Debug'">full</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="WindowsBase" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Commands.cs" />
+    <Compile Include="MainWindow.cs" />
+    <Compile Include="Model.cs" />
+    <Compile Include="OfficeReader.cs" />
+    <Compile Include="OperatorModel.cs" />
+    <Compile Include="PowerPointBridge.cs" />
+    <Compile Include="PptxReader.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="ViewData.cs" />
+    <EmbeddedResource Include="Window.xaml"><LogicalName>Window.xaml</LogicalName></EmbeddedResource>
+    <None Include="Helper.ico" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

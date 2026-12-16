@@ -1,0 +1,37 @@
+[CmdletBinding()]
+param([switch]$Tests)
+$ErrorActionPreference = 'Stop'
+$work = Join-Path $PSScriptRoot '.codex-work'
+$tempDir = Join-Path $work 'build'
+$releaseDir = Join-Path $work 'release'
+$src = Join-Path $PSScriptRoot 'src\MasterPptHelper'
+$fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
+if (-not (Test-Path -LiteralPath "$fx\csc.exe")) { $fx = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319' }
+$compiler = Join-Path $fx 'csc.exe'
+if (-not (Test-Path -LiteralPath $compiler)) { throw 'The .NET Framework C# compiler is missing.' }
+New-Item -ItemType Directory -Force -Path $tempDir,$releaseDir | Out-Null
+$oldTemp = $env:TEMP
+$oldTmp = $env:TMP
+try {
+    $env:TEMP = $tempDir
+    $env:TMP = $tempDir
+    $argsForBuild = @('/nologo','/optimize+','/codepage:65001','/platform:anycpu','/warn:4',
+        '/r:System.IO.Compression.dll','/r:System.Xml.Linq.dll','/r:System.Runtime.Serialization.dll','/r:System.Xaml.dll',
+        "/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationCore.dll",
+        "/resource:$src\Window.xaml,Window.xaml")
+    $sources = @((Get-ChildItem -LiteralPath $src -Filter '*.cs' -File).FullName)
+    $app = Join-Path $releaseDir 'MasterPPT.Helper.exe'
+    & $compiler @argsForBuild /target:winexe "/win32icon:$src\Helper.ico" "/out:$app" @sources
+    if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
+    Write-Output "Built $app"
+    if ($Tests) {
+        $testSources = @((Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'tests') -Filter '*.cs' -File).FullName)
+        $runner = Join-Path $tempDir 'HelperTests.exe'
+        & $compiler @argsForBuild /target:exe /main:MasterPptHelper.Tests "/out:$runner" @sources @testSources
+        if ($LASTEXITCODE -ne 0) { throw 'Test build failed.' }
+        Write-Output "Built $runner"
+    }
+} finally {
+    $env:TEMP = $oldTemp
+    $env:TMP = $oldTmp
+}

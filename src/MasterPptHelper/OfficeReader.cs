@@ -1,0 +1,120 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+
+namespace MasterPptHelper
+{
+    internal sealed class OfficeReader
+    {
+        public sealed class Section { public string Key="", Name=""; }
+        readonly Dictionary<int,Section> sections=new Dictionary<int,Section>();
+        readonly Dictionary<string,Dictionary<int,int>> layoutOrders=new Dictionary<string,Dictionary<int,int>>();
+
+        public void RefreshSections(dynamic doc)
+        {
+            var map=new Dictionary<int,Section>();
+            try {
+                dynamic groups=doc.SectionProperties;
+                int count=groups.Count;
+                for(int i=1;i<=count;i++) {
+                    int start=groups.FirstSlide(i), length=groups.SlidesCount(i);
+                    if(start<1 || length<1) continue;
+                    var section=new Section{Key=groups.SectionID(i),Name=Words.Lines((string)groups.Name(i))};
+                    for(int n=start;n<start+length;n++) map[n]=section;
+                }
+            } catch(COMException) { return; }
+            catch(Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return; }
+            sections.Clear();
+            foreach(var pair in map) sections[pair.Key]=pair.Value;
+        }
+        public void Seed(IEnumerable<Slide> pages)
+        {
+            sections.Clear();layoutOrders.Clear();
+            foreach(var s in pages) if(s.SectionKey!="") sections[s.Number]=new Section{Key=s.SectionKey,Name=s.Section};
+        }
+        public Section Location(int n)
+        {
+            Section result;
+            return sections.TryGetValue(n,out result) ? result : new Section();
+        }
+
+        // Only use layout order for a new, unsaved slide if the entire layout and
+        // its body placeholders match the known MasterPPT template.
+        Dictionary<int,int> LayoutOrder(dynamic slide,int count)
+        {
+            if(count!=Slot.All.Length+1) return null;
+            dynamic layout=slide.CustomLayout;
+            string key=(string)layout.Name+"|"+layout.Index;
+            Dictionary<int,int> result;
+            if(layoutOrders.TryGetValue(key,out result)) return result;
+            result=new Dictionary<int,int>();
+            dynamic shapes=layout.Shapes;
+            if((int)shapes.Count==count) {
+                for(int i=1;i<=count;i++) {
+                    string prompt=(string)shapes[i].TextFrame.TextRange.Text;
+                    var slot=Slot.All.FirstOrDefault(s=>Slot.Matches(s.Id,prompt));
+                    if(slot!=null) result[i]=slot.Id;
+                }
+            }
+            if(result.Values.Distinct().Count()!=Slot.All.Length) result=null;
+            layoutOrders[key]=result;
+            return result;
+        }
+        static void ReadShape(dynamic shape,List<string> lines,int depth)
+        {
+            if(depth>10) return;
+            if((int)shape.Type==6) {
+                dynamic group=shape.GroupItems;
+                int n=group.Count;
+                for(int i=1;i<=n;i++) ReadShape(group[i],lines,depth+1);
+            } else if((int)shape.HasTable==-1) {
+                dynamic table=shape.Table;
+                int rows=table.Rows.Count,cols=table.Columns.Count;
+                for(int r=1;r<=rows;r++) for(int c=1;c<=cols;c++)
+                    lines.Add(Words.Clean((string)table.Cell(r,c).Shape.TextFrame.TextRange.Text));
+            } else if((int)shape.HasTextFrame==-1) {
+                lines.Add(Words.Clean((string)shape.TextFrame.TextRange.Text));
+            }
+        }
+        public Slide Read(dynamic source,int index,int id,Slide old)
+        {
+            var loc=Location(index);
+            var page=new Slide {Number=index,Id=id,SectionKey=loc.Key,Section=loc.Name};
+            try {
+                dynamic tags=source.Tags;
+                if((int)tags.Count>0) foreach(string k in Slide.TagNames) {
+                    string v=tags.Item(k);
+                    if(!string.IsNullOrWhiteSpace(v)) page.Tags[k]=v;
+                }
+            } catch(COMException ex) { if(IsBusy(ex)) throw; }
+            var lines=new List<string>();
+            dynamic shapes=source.Shapes;
+            int count=shapes.Count;
+            Dictionary<int,int> order=null;
+            if(old==null || old.ShapeSlots.Count==0) {
+                try {order=LayoutOrder(source,count);} catch(COMException ex){if(IsBusy(ex))throw;}
+            }
+            for(int i=1;i<=count;i++) {
+                try {
+                    dynamic shape=shapes[i];
+                    int shapeId=shape.Id;
+                    int slot=0;
+                    if(old!=null) old.ShapeSlots.TryGetValue(shapeId,out slot);
+                    if(slot==0 && order!=null) order.TryGetValue(i,out slot);
+                    if(slot>0 && (int)shape.Type==14 && (int)shape.PlaceholderFormat.Type==2) {
+                        string text=Words.Lines((string)shape.TextFrame.TextRange.Text);
+                        page.Lyrics[slot]=text;page.ShapeSlots[shapeId]=slot;
+                        lines.Add(Words.Clean(text));
+                    } else ReadShape(shape,lines,0);
+                } catch(COMException ex) {if(IsBusy(ex)) throw;}
+            }
+            page.SearchText=string.Join("\n",lines.Where(t=>t.Length!=0));
+            return page;
+        }
+        public static bool IsBusy(COMException ex)
+        {
+            return ex.ErrorCode==unchecked((int)0x80010001) || ex.ErrorCode==unchecked((int)0x8001010A);
+        }
+    }
+}

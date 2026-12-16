@@ -1,0 +1,324 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+namespace MasterPptHelper
+{
+    internal sealed partial class MainWindow
+    {
+        public readonly Window Window;
+        internal readonly OperatorModel Model;
+        readonly PowerPointBridge bridge;
+        readonly ComboBox docs, language;
+        readonly ListBox nav,board;
+        readonly TextBox search;
+        readonly ObservableCollection<CardRow> rows=new ObservableCollection<CardRow>();
+        readonly DispatcherTimer resize,toast;
+        bool rendering,listing,wasConnected,settingDocs,composing,saving;
+        int tab,setIndex=-1,columns=5;
+        string status="ready",toastText="";
+        bool En {get {return Model.Settings.English;}}
+        string T(string ko,string en) {return Model.T(ko,en);}
+        TControl Get<TControl>(string name) where TControl:class {return (TControl)Window.FindName(name);}
+        Button Btn(string n) {return Get<Button>(n);}
+        TextBlock Txt(string n) {return Get<TextBlock>(n);}
+        void Visible(string n,bool yes) {Get<UIElement>(n).Visibility=yes?Visibility.Visible:Visibility.Collapsed;}
+        void ButtonText(string n,string value) {Btn(n).Content=value;}
+        void Click(string name,Action f)
+        {
+            Btn(name).Click+=delegate {if(name!="SearchGo") FocusBoard(); f();};
+        }
+        static Brush Color(string hex) {return (Brush)new BrushConverter().ConvertFromString(hex);}
+        void Paint(string name,bool chosen) {
+            var b=Btn(name);
+            b.Foreground=Color(chosen?"#89F3CD":"#D7E1EF");
+            b.Background=Color(chosen?"#133A33":"#232F40");
+            b.BorderBrush=Color(chosen?"#307363":"#334157");
+        }
+
+        public MainWindow(Preferences settings,bool connect=true)
+        {
+            Model=new OperatorModel(settings);
+            using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
+                Window=(Window)XamlReader.Load(stream);
+            Window.Width=Math.Max(Window.MinWidth,Math.Min(Window.Width,SystemParameters.WorkArea.Width-26));
+            Window.Height=Math.Max(Window.MinHeight,Math.Min(Window.Height,SystemParameters.WorkArea.Height-28));
+            if(SystemParameters.WorkArea.Width<1130 || SystemParameters.WorkArea.Height<700) Window.WindowState=WindowState.Maximized;
+            docs=Get<ComboBox>("Documents");language=Get<ComboBox>("Language");
+            nav=Get<ListBox>("Nav");board=Get<ListBox>("Board");search=Get<TextBox>("Search");
+            board.ItemsSource=rows;
+            resize=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(90)};
+            resize.Tick+=delegate {resize.Stop();BuildRows();Scroll(Model.FocusNumber);};
+            toast=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
+            toast.Tick+=delegate {toast.Stop();toastText="";Footer();};
+            Window.SizeChanged+=delegate {
+                Get<ColumnDefinition>("SidebarWidth").Width=new GridLength(Window.ActualWidth<1200?215:Window.ActualWidth>1510?278:244);
+            };
+            board.SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
+                if(args.WidthChanged){resize.Stop();resize.Start();}
+            };
+            if(connect) {
+                bridge=new PowerPointBridge(Window.Dispatcher);
+                bridge.Documents+=ShowDocuments;
+                bridge.Loaded+=LoadPages;
+                bridge.Changed+=ApplyChange;
+                bridge.Playback+=ShowPlayback;
+                bridge.Notice+=Notify;
+            }
+            docs.SelectionChanged+=delegate {if(!settingDocs) Select(docs.SelectedItem as Document);};
+            language.SelectionChanged+=delegate {
+                if(rendering || language.SelectedIndex<0 || language.SelectedIndex>=Model.Deck.Languages.Count)return;
+                Model.Settings.Language=Model.Deck.Languages[language.SelectedIndex].Id;
+                BuildRows();Scroll(Model.FocusNumber);SaveSettings();
+            };
+            docs.DropDownClosed+=delegate {FocusBoard();};
+            language.DropDownClosed+=delegate {FocusBoard();};
+            Window.Closed+=delegate {
+                resize.Stop();toast.Stop();
+                if(bridge!=null)bridge.Dispose();
+            };
+            Window.Deactivated+=delegate {if(Model.Digits!=""){Model.Digits="";UpdateStatus();}};
+            BindCommands();
+            Localize();
+            ShowDocuments(new List<Document>());
+            Render(true);
+        }
+
+        void Localize()
+        {
+            ButtonText("UiLang",T("EN","한국어"));
+            Btn("UiLang").ToolTip=T("메뉴를 영어로 표시","Switch menu language to Korean");
+            Txt("SearchHint").Text=T("전체 가사 검색   Ctrl+F","Search lyrics   Ctrl+F");
+            ButtonText("Songs",T("곡 목록","Songs"));ButtonText("Setlist",T("셋리스트","Setlist"));
+            ButtonText("Retry",T("다시 연결","Reconnect"));
+            ButtonText("Add",T("＋ 셋리스트","＋ Add"));
+            ButtonText("First",T("첫 가사","First lyric"));
+            ButtonText("Opening",T("시작 빈 장","Blank"));
+            ButtonText("Remove",T("삭제","Remove"));
+            ButtonText("Import",T("불러오기","Import"));
+            ButtonText("Export",T("내보내기","Export"));
+            ButtonText("ReturnLive",T("현재 송출 위치로","Return to live"));
+            Btn("Refresh").ToolTip=T("문서 및 가사 새로 고침","Refresh documents and lyrics");
+            Btn("SearchGo").ToolTip=T("검색 실행 (Enter)","Run search (Enter)");
+            Btn("Prev").ToolTip=T("이전 슬라이드 (←)","Previous slide (←)");
+            Btn("Next").ToolTip=T("다음 슬라이드 (→)","Next slide (→)");
+            Btn("ZoomIn").ToolTip=T("카드 확대","Larger cards");
+            Btn("ZoomOut").ToolTip=T("카드 축소","Smaller cards");
+            Btn("CancelCue").ToolTip=T("입력 또는 예약 취소","Cancel input or cue");
+            Btn("Up").ToolTip=T("위로","Move up");Btn("Down").ToolTip=T("아래로","Move down");
+            language.ToolTip=T("운영 화면의 가사 언어","Operator lyric language");
+            Txt("PickHint").Text=T("열린 PowerPoint 문서 선택","Select an open PowerPoint file");
+        }
+
+        void ShowDocuments(List<Document> list)
+        {
+            var selected=Model.Target==null ? null : list.FirstOrDefault(p=>p.Key==Model.Target.Key);
+            if(!wasConnected && selected==null && list.Count==1) selected=list[0];
+            settingDocs=true;
+            docs.ItemsSource=list;docs.SelectedItem=selected;
+            docs.IsEnabled=list.Count>0 && !Model.Live.On;
+            docs.ToolTip=selected==null ? "" : selected.Path;
+            settingDocs=false;
+            if(Model.Target!=null && selected!=null && Model.Target.Key==selected.Key) Model.Target=selected;
+            else if(selected!=null || Model.Target!=null) Select(selected);
+            else UpdateStatus();
+        }
+        internal void Select(Document target)
+        {
+            wasConnected|=target!=null;
+            Model.Reset(target);
+            status=target==null?"offline":"loading";
+            docs.ToolTip=target==null?"":target.Path;
+            search.Clear();setIndex=-1;toastText="";
+            Render(true);
+            if(bridge!=null)bridge.Select(target==null?0:target.Key);
+        }
+        bool Current(int key) {return Model.Target!=null && Model.Target.Key==key;}
+        internal void LoadPages(int key,List<Slide> pages)
+        {
+            if(!Current(key))return;
+            if(status=="loading") status=pages.Any(s=>s.Pending)?"sync":"ready";
+            Model.Replace(new Deck(pages));Render(true);
+        }
+        void ApplyChange(int key,Slide s)
+        {
+            if(!Current(key))return;
+            var prior=Model.Deck.At(s.Number);
+            if(prior==null || prior.Id!=s.Id) return;
+            var pages=Model.Deck.Slides.ToList();pages[s.Number-1]=s;
+            int oldLang=Model.Language;
+            var langs=Model.Deck.Languages;
+            Model.Replace(new Deck(pages));
+            if(oldLang!=Model.Language || !langs.SequenceEqual(Model.Deck.Languages)) Render(false);
+            else {
+                int row=(s.Number-1)/columns;
+                if(row>=0 && row<rows.Count) rows[row]=CardRow.Build(Model,row*columns+1,columns,board.ActualWidth);
+                if(prior.Section!=s.Section || prior.SongId!=s.SongId || Model.Query!="" || tab==1) UpdateNavigation();
+                UpdateStatus();
+            }
+        }
+        internal void ShowPlayback(int key,LiveState state)
+        {
+            if(!Current(key))return;
+            Model.Confirm(state);
+            if(Model.Follow && tab==1 && Model.FocusSong!=null && Model.Settings.Setlist.Count>0) {
+                var list=Model.Settings.Setlist;
+                if(setIndex<0 || setIndex>=list.Count || list[setIndex].Resolve(Model.Deck,Model.Target.Path)!=Model.FocusSong)
+                    setIndex=list.FindIndex(e=>e.Resolve(Model.Deck,Model.Target.Path)==Model.FocusSong);
+            }
+            UpdateStatus();UpdateNavigation();
+            if(Model.Follow && state.On)Scroll(Model.FocusNumber);
+        }
+        void Notify(int key,string code)
+        {
+            if(!Current(key))return;
+            if(code=="failed" || code=="stale") {
+                Message(code=="failed"?T("PowerPoint 명령을 완료하지 못했습니다. 현재 쇼를 확인하세요.","Command failed. Check the current show."):
+                    T("쇼 또는 슬라이드가 바뀌어 이동을 중단했습니다.","Show or slide changed. Command cancelled."));
+            } else {status=code;UpdateStatus();}
+        }
+        void Message(string text)
+        {
+            toastText=text;toast.Stop();toast.Start();Footer();
+        }
+        void Footer()
+        {
+            var l=Model.Live;
+            Txt("Help").Foreground=Color(toastText!=""?"#FFD38F":"#AAB9CB");
+            Txt("Help").Text=toastText!=""?toastText:
+                T("← →  이전·다음      B  블랙      숫자 + Enter  이동      Ctrl+F  검색      ","← →  Navigate      B  Black      Number + Enter  Go      Ctrl+F  Search      ")+
+                (Model.Digits!="" || Model.Query!="" || search.IsKeyboardFocusWithin ? T("Esc  취소","Esc  Cancel") :
+                    l.On?T("Esc  쇼 종료","Esc  End show"):T("F5  쇼 시작","F5  Start show"));
+            string state=status=="ready"?T("연결됨","Connected"):status=="loading"?T("불러오는 중","Loading"):
+                status=="sync"?T("동기화 중","Syncing"):status=="busy"?T("응답 대기","Busy"):T("재연결 중","Reconnecting");
+            Txt("Connection").Text=Model.Target==null?T("연결 대기","Disconnected"):
+                "PowerPoint "+Model.Target.Version+"   ·   "+state+"   ·   "+Model.Deck.Slides.Count+T("장"," slides");
+        }
+
+        void Render(bool scroll)
+        {
+            rendering=true;
+            language.ItemsSource=Model.Deck.Languages.Select(l=>l.Label(En)).ToList();
+            language.SelectedIndex=Model.Deck.Languages.FindIndex(l=>l.Id==Model.Language);
+            Visible("Language",language.Items.Count>0);
+            rendering=false;BuildRows();UpdateNavigation();UpdateStatus();
+            if(scroll)Scroll(Model.FocusNumber);
+        }
+        void BuildRows()
+        {
+            columns=Model.Settings.Columns;
+            Txt("ZoomLabel").Text=columns+T("열"," cols");
+            rows.Clear();
+            for(int n=1;n<=Model.Deck.Slides.Count;n+=columns) rows.Add(CardRow.Build(Model,n,columns,board.ActualWidth));
+        }
+        void Scroll(int number)
+        {
+            var index=(number-1)/columns;
+            if(index<0 || index>=rows.Count)return;
+            var row=rows[index];
+            board.ScrollIntoView(row);
+            // Keep the next line of lyrics visible as the presenter advances.
+            Window.Dispatcher.BeginInvoke(new Action(delegate {
+                if(index>=rows.Count || rows[index]!=row || !board.IsArrangeValid)return;
+                var viewer=FindScroll(board);
+                if(viewer==null || viewer.ViewportHeight<=0 || row.Cards.Count==0)return;
+                double h=row.Cards[0].Height+14;
+                int room=Math.Max(1,(int)(viewer.ViewportHeight/h));
+                var item=board.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement;
+                if(item==null || room<2)return;
+                double y=item.TranslatePoint(new Point(0,0),board).Y;
+                if(y<0 || y+2*h>viewer.ViewportHeight)
+                    viewer.ScrollToVerticalOffset(Math.Max(0,viewer.VerticalOffset+y-h*(room-2)));
+            }),DispatcherPriority.Loaded);
+        }
+        static ScrollViewer FindScroll(DependencyObject element)
+        {
+            if(element is ScrollViewer) return (ScrollViewer)element;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(element);i++) {
+                var viewer=FindScroll(VisualTreeHelper.GetChild(element,i));
+                if(viewer!=null)return viewer;
+            }
+            return null;
+        }
+        void UpdateStatus()
+        {
+            var m=Model;var deck=m.Deck;var s=m.FocusSong;var live=m.Live;
+            bool has=deck.Slides.Count>0,known=s!=null && s.Known;
+            bool loaded=m.Target!=null;
+            Visible("PickHint",!loaded);Visible("Empty",!has);
+            docs.IsEnabled=docs.Items.Count>0 && !live.On;
+            bool loading=loaded && status=="loading";
+            Txt("EmptyTitle").Text=loading?T("가사를 불러오는 중입니다","Loading slides"):
+                loaded?T("표시할 슬라이드가 없습니다","No slides to display"):
+                docs.Items.Count>0?T("대상 문서를 선택하세요","Choose a presentation"):
+                T("PowerPoint에서 문서를 열어 주세요","Open a presentation in PowerPoint");
+            Txt("EmptyDetail").Text=loaded?T("PowerPoint 문서 상태를 확인하고 새로 고침하세요.","Check the presentation and refresh."):
+                T("열린 문서가 위 목록에 나타납니다. 문서가 하나뿐이면 처음에 자동으로 연결합니다.","Open files appear above. A single document connects automatically on first launch.");
+            Visible("Retry",!loading);
+            Btn("StartStop").IsEnabled=loaded && (has || live.On);
+            ButtonText("StartStop",live.On?T("쇼 종료   Esc","End show   Esc"):T("쇼 시작   F5","Start show   F5"));
+            Btn("StartStop").Background=Color(live.On?"#432A33":"#61E3B5");
+            Btn("StartStop").Foreground=Color(live.On?"#FFBFBE":"#0A2620");
+            Btn("StartStop").BorderBrush=Color(live.On?"#774554":"#61E3B5");
+            Btn("Black").IsEnabled=live.On;
+            ButtonText("Black",live.Black?T("블랙 해제   B","Restore   B"):T("블랙   B","Black   B"));
+            Btn("Black").Background=Color(live.Black?"#F9CB83":"#06090F");
+            Btn("Black").Foreground=Color(live.Black?"#241909":"#F3F6FC");
+            Btn("Prev").IsEnabled=Btn("Next").IsEnabled=has;
+            Btn("ReturnLive").IsEnabled=live.On && live.SlideId>0;
+            Btn("ZoomOut").IsEnabled=has && m.Settings.Columns<10;
+            Btn("ZoomIn").IsEnabled=has && m.Settings.Columns>2;
+            search.IsEnabled=Btn("SearchGo").IsEnabled=has;
+            Txt("Heading").Text=known?s.Display(En):has?T("슬라이드","Slides"):T("운영 화면","Slide control");
+            Txt("Heading").ToolTip=Txt("Heading").Text;
+            string translated=known ? (En?s.Title:s.Subtitle) : "";
+            Txt("Subheading").Text=has ? (translated!="" ? translated+"   /   " : "") + (known?s.Range:"1 – "+deck.Slides.Count)+T("장"," slides") :
+                T("문서 연결 후 가사 카드가 표시됩니다.","Lyric cards appear once connected.");
+            var active=deck.Group(live.Index);
+            var current=deck.Find(live.SlideId);
+            var badge=Get<Border>("LiveBox");
+            badge.Background=Color(live.Black?"#382E22":live.On?"#11352D":"#1F2A3B");
+            badge.BorderBrush=Color(live.Black?"#A47738":live.On?"#2F7863":"#374357");
+            Txt("LiveText").Text=live.On?(live.Black?T("블랙","Black"):T("●  송출 중","●  Live"))+"   "+(live.Index>0?live.Index.ToString():"–"):T("쇼 대기","Standby");
+            Txt("LiveText").Foreground=Color(live.Black?"#FFD28B":live.On?"#67EAB9":"#B3C4DA");
+            string part=current==null?"":current.PartLabel(En,true);
+            string detail=active==null?"":active.Display(En);
+            Txt("LiveDetail").Text=(part!=""?part+"   ":"")+detail;
+            Txt("LiveDetail").ToolTip=Txt("LiveDetail").Text;
+            Visible("LiveDetail",live.On && Txt("LiveDetail").Text!="");
+            Visible("Add",deck.Songs.Any(x=>x.Known));
+            Btn("Add").IsEnabled=known;
+            Visible("First",known && s.FirstLyric>0);
+            Visible("Opening",known && deck.At(s.Start).Blank);
+            var parts=Get<WrapPanel>("Parts");parts.Children.Clear();
+            if(known)foreach(var start in s.Parts) {
+                var p=start;
+                bool here=live.On && live.Index>=p.Number && live.Index<p.Number+p.PartTotal && active==s;
+                var button=new Button{Content=p.PartLabel(En,false)+"    "+p.Number, Margin=new Thickness(0,2,6,5),
+                    Padding=new Thickness(10,5,10,5),FontSize=13,Foreground=Color(here?"#72EDC0":"#BED0EA"),
+                    Background=Color(here?"#15382F":"#202A3B"),ToolTip=m.Caption(p)};
+                button.Click+=delegate {FocusBoard();Choose(p);};
+                parts.Children.Add(button);
+            }
+            var cue=deck.Find(m.CueId);
+            Visible("CueBox",m.Digits!="" || cue!=null);
+            Txt("CueText").Text=m.Digits!=""?m.Digits+T("     Enter로 이동","     Enter to go"):
+                cue!=null?T("대기  ","Cue  ")+cue.Number+T("    B로 송출","    B to show"):"";
+            int typed=Words.Number(m.Digits);
+            foreach(var row in rows) foreach(var card in row.Cards)card.SetState(m,typed);
+            Footer();
+        }
+    }
+}

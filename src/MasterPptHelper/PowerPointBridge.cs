@@ -1,0 +1,395 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Threading;
+
+namespace MasterPptHelper
+{
+    // All COM references live on one background STA with a message pump. Only
+    // snapshots cross into WPF. No COM work is performed by a control's getter.
+    internal sealed class PowerPointBridge : IDisposable
+    {
+        public event Action<List<Document>> Documents;
+        public event Action<int,List<Slide>> Loaded;
+        public event Action<int,Slide> Changed;
+        public event Action<int,LiveState> Playback;
+        public event Action<int,string> Notice;
+        readonly Dispatcher ui;
+        Dispatcher worker;
+        readonly ManualResetEvent ready=new ManualResetEvent(false);
+        readonly Dictionary<int,object> docs=new Dictionary<int,object>();
+        Dictionary<int,Document> labels=new Dictionary<int,Document>();
+        readonly OfficeReader reader=new OfficeReader();
+        readonly List<Slide> pages=new List<Slide>();
+        readonly Queue<int> urgent=new Queue<int>();
+        dynamic app,doc,show;
+        int serial,selected,session,scan,edit,version,failures;
+        bool saved,localLoaded,sorting;
+        volatile bool disposed;
+        string lastList, status="";
+        LiveState last=new LiveState();
+        DateTime nextDocs,nextLive,nextEdit,nextSections,nextScan;
+        int[] order;
+        int orderPos;
+        DateTime nextOrder;
+
+        public PowerPointBridge(Dispatcher dispatcher)
+        {
+            ui=dispatcher;
+            var thread=new Thread(Run) { IsBackground=true, Name="PowerPoint STA" };
+            thread.SetApartmentState(ApartmentState.STA);thread.Start();ready.WaitOne();
+        }
+
+        void Run()
+        {
+            worker=Dispatcher.CurrentDispatcher;
+            var timer=new DispatcherTimer(DispatcherPriority.Background,worker);
+            var normal=TimeSpan.FromMilliseconds(45);
+            var indexing=TimeSpan.FromMilliseconds(1);
+            timer.Interval=normal;
+            timer.Tick+=delegate {
+                Safe(Poll);
+                // A structural edit requires a complete ID map. Yield between the
+                // 32 ms chunks for show commands without an idle poll delay per chunk.
+                var interval=sorting && status=="sync" ? indexing : normal;
+                if(timer.Interval!=interval)timer.Interval=interval;
+            };
+            timer.Start();ready.Set();Dispatcher.Run();
+            timer.Stop();docs.Clear();app=doc=show=null;
+        }
+        void Send(Action work)
+        {
+            if(!disposed) ui.BeginInvoke(new Action(()=>{if(!disposed) work();}));
+        }
+        void Queue(Action work)
+        {
+            if(!disposed) worker.BeginInvoke(new Action(()=>Safe(work)),DispatcherPriority.Normal);
+        }
+        void Report(string code)
+        {
+            int key=selected;
+            Send(()=>{if(Notice!=null) Notice(key,code);});
+        }
+        void Status(string value) { if(value!=status) {status=value; Report(value);} }
+        void Safe(Action work)
+        {
+            try { work(); }
+            catch(Exception ex) {
+                System.Diagnostics.Debug.WriteLine(ex);
+                var com=ex as COMException;
+                Status(com!=null && OfficeReader.IsBusy(com) ? "busy" : "retry");
+                nextDocs=DateTime.MinValue;
+            }
+        }
+        public void Dispose()
+        {
+            if(disposed)return;
+            disposed=true;worker.BeginInvokeShutdown(DispatcherPriority.Send);
+            ready.Dispose();
+        }
+        public void Select(int key)
+        {
+            Queue(delegate {
+                object target;
+                Clear();
+                if(key==0 || !docs.TryGetValue(key,out target)) return;
+                selected=key;doc=target;
+                version=Words.Number(labels[key].Version.Split('.')[0]);
+                Load();
+            });
+        }
+        public void Refresh()
+        {
+            Queue(delegate { Discover(); if(doc!=null) Load(); });
+        }
+        public void Prioritize(int number)
+        {
+            Queue(delegate { if(number>0 && number<=pages.Count && !urgent.Contains(number)) urgent.Enqueue(number); });
+        }
+        void Clear()
+        {
+            selected=session=scan=edit=0;doc=show=null;
+            last=new LiveState();pages.Clear();urgent.Clear();order=null;sorting=false;
+            status="";nextOrder=nextSections=nextLive=nextEdit=nextScan=DateTime.MinValue;
+        }
+        static bool Same(object a,object b)
+        {
+            if(a==null || b==null) return false;
+            if(ReferenceEquals(a,b)) return true;
+            IntPtr ap=Marshal.GetIUnknownForObject(a);
+            try {
+                IntPtr bp=Marshal.GetIUnknownForObject(b);
+                try {return ap==bp;} finally {Marshal.Release(bp);}
+            } finally {Marshal.Release(ap);}
+        }
+        void Discover()
+        {
+            nextDocs=DateTime.UtcNow.AddMilliseconds(1300);
+            if(app==null) {
+                try {app=Marshal.GetActiveObject("PowerPoint.Application");}
+                catch(COMException) { PublishDocs(new List<Document>());return; }
+            }
+            var current=new List<Document>();
+            try {
+                string ver=app.Version;
+                dynamic all=app.Presentations;
+                int count=all.Count;
+                for(int i=1;i<=count;i++) {
+                    dynamic p=all[i];
+                    int key=0;
+                    foreach(var pair in docs) if(Same(pair.Value,(object)p)) {key=pair.Key;break;}
+                    if(key==0) { key=++serial;docs[key]=p; }
+                    current.Add(new Document{Key=key,Name=p.Name,Path=p.FullName,Version=ver});
+                }
+                failures=0;
+            } catch(COMException ex) {
+                if(OfficeReader.IsBusy(ex)) {Status("busy");return;}
+                if(++failures<2) {Status("retry");return;}
+                app=null;current.Clear();
+            }
+            PublishDocs(current);
+        }
+        void PublishDocs(List<Document> current)
+        {
+            var next=current.ToDictionary(p=>p.Key);
+            foreach(var key in docs.Keys.Where(k=>!next.ContainsKey(k)).ToList()) docs.Remove(key);
+            if(selected!=0 && !next.ContainsKey(selected)) Clear();
+            bool renamed=selected!=0 && labels.ContainsKey(selected) && next[selected].Path!=labels[selected].Path;
+            labels=next;
+            string signature=string.Join("\n",current.Select(x=>x.Key+"|"+x.Path));
+            if(lastList!=signature) {
+                lastList=signature;
+                Send(()=>{if(Documents!=null) Documents(current);});
+            }
+            if(renamed) Load();
+        }
+        void Load()
+        {
+            Status("loading");
+            int count=doc.Slides.Count;
+            string file=doc.FullName;
+            saved=(int)doc.Saved==-1;
+            var initial=new List<Slide>();
+            try {
+                if(Path.IsPathRooted(file) && File.Exists(file)) initial=PptxReader.Read(file);
+            } catch(Exception ex) {System.Diagnostics.Debug.WriteLine(ex.Message);}
+            localLoaded=initial.Count==count && initial.All(s=>s.Id>0);
+            pages.Clear();
+            if(localLoaded) pages.AddRange(initial);
+            else {
+                // Reuse any existing ID-to-layout maps when a file has unsaved insertions.
+                for(int n=1;n<=count;n++) pages.Add(n<=initial.Count?initial[n-1]:new Slide{Number=n,Pending=true});
+            }
+            reader.Seed(pages);
+            urgent.Clear();edit=scan=0;order=null;sorting=false;
+            if(!saved || !localLoaded) BeginOrder(true);
+            else {
+                PublishPages();
+                if(pages.Any(s=>s.Pending)) {localLoaded=false;Status("sync");}
+                else Status("ready");
+            }
+            nextEdit=nextLive=nextScan=DateTime.MinValue;
+            nextSections=DateTime.UtcNow.AddSeconds(4);
+            nextOrder=DateTime.UtcNow.AddSeconds(8);
+        }
+        void PublishPages()
+        {
+            int key=selected;var snapshot=pages.ToList();
+            Send(()=>{if(Loaded!=null) Loaded(key,snapshot);});
+        }
+        void BeginOrder(bool structural)
+        {
+            if(structural) { sorting=true; Status("sync"); }
+            order=new int[(int)doc.Slides.Count];orderPos=0;
+        }
+
+        // Bound work between commands even for long decks. Revalidate a target
+        // with FindBySlideID at dispatch time, independently of this background scan.
+        void ReadOrder()
+        {
+            dynamic slides=doc.Slides;
+            var end=DateTime.UtcNow.AddMilliseconds(32);
+            while(orderPos<order.Length && DateTime.UtcNow<end) {
+                order[orderPos]=(int)slides[orderPos+1].SlideID;orderPos++;
+            }
+            if(orderPos<order.Length) return;
+            if(order.Length!=(int)slides.Count || order.Distinct().Count()!=order.Length) {BeginOrder(true);return;}
+            reader.RefreshSections(doc);
+            var old=pages.Where(s=>s.Id!=0).GroupBy(s=>s.Id).ToDictionary(g=>g.Key,g=>g.First());
+            bool rebuild=sorting || pages.Count!=order.Length;
+            var next=new List<Slide>();
+            for(int i=0;i<order.Length;i++) {
+                int id=order[i];
+                Slide prev;
+                if(!old.TryGetValue(id,out prev)) {
+                    prev=new Slide{Id=id,Pending=true};urgent.Enqueue(i+1);
+                }
+                var location=reader.Location(i+1);
+                if(prev.Number!=i+1 || prev.Section!=location.Name || prev.SectionKey!=location.Key) rebuild=true;
+                next.Add(prev.At(i+1,location.Key,location.Name));
+            }
+            order=null;sorting=false;
+            nextOrder=DateTime.UtcNow.AddSeconds(12);
+            if(rebuild) {
+                pages.Clear();pages.AddRange(next);PublishPages();
+                scan=edit=0;
+            }
+            Status(pages.Any(s=>s.Pending) || (!saved && scan<pages.Count) ? "sync" : "ready");
+        }
+
+        public void Command(Request command)
+        {
+            if(command==null) return;
+            Queue(delegate {
+                if(command.Document!=selected || doc==null) return;
+                try { Execute(command); }
+                catch(Exception ex) {
+                    System.Diagnostics.Debug.WriteLine(ex);
+                    Report("failed");nextDocs=DateTime.MinValue;
+                }
+                nextLive=DateTime.MinValue;
+            });
+        }
+        LiveState ReadShow()
+        {
+            dynamic windows=app.SlideShowWindows;
+            int count=windows.Count;
+            object match=null;
+            for(int i=1;i<=count;i++) {
+                dynamic w=windows[i];
+                if(Same((object)w.Presentation,(object)doc)) {
+                    if(match!=null) throw new InvalidOperationException("Multiple shows for target");
+                    match=w;
+                }
+            }
+            if(match==null) {show=null;session=0;return new LiveState();}
+            if(!Same((object)show,match)) {show=match;session=++serial;}
+            dynamic view=show.View;
+            int state=(int)view.State;
+            if(state==5) return new LiveState{Session=session,State=state};
+            dynamic slide=view.Slide;
+            return new LiveState{Session=session,SlideId=slide.SlideID,Index=slide.SlideIndex,State=state};
+        }
+        void PublishShow(LiveState state)
+        {
+            if(state.Same(last))return;
+            int key=selected;last=state;
+            Send(()=>{if(Playback!=null)Playback(key,state);});
+        }
+        void Execute(Request c)
+        {
+            var now=ReadShow();
+            PublishShow(now);
+            if(c.Session!=now.Session || (DateTime.UtcNow-c.Created).TotalMilliseconds>1100) {Report("stale");return;}
+            if(c.Kind==ActionKind.Start) {
+                if(!now.On && (int)doc.Slides.Count>0)doc.SlideShowSettings.Run();
+            } else if(now.On) {
+                dynamic view=show.View;
+                if(c.Kind==ActionKind.Stop) view.Exit();
+                else if(c.Kind==ActionKind.Resume || c.Kind==ActionKind.Move) {
+                    bool resume=c.Kind==ActionKind.Resume;
+                    if(now.Black!=resume || (resume && now.SlideId!=c.FromId)) {Report("stale");return;}
+                    dynamic slide=doc.Slides.FindBySlideID(c.Id);
+                    int number=slide.SlideIndex;
+                    if(c.ExpectedNumber!=0 && number!=c.ExpectedNumber) { Report("stale");BeginOrder(true);return; }
+                    if((int)doc.Slides[number].SlideID!=c.Id || (DateTime.UtcNow-c.Created).TotalMilliseconds>1100) {
+                        Report("stale");return;
+                    }
+                    if(resume && now.SlideId==c.Id && version>=16) view.State=1;
+                    else view.GotoSlide(number,0);
+                } else if(!now.Black) {
+                    if(c.Kind==ActionKind.Next) view.Next();
+                    if(c.Kind==ActionKind.Previous) view.Previous();
+                    if(c.Kind==ActionKind.Black) view.State=3;
+                }
+            }
+            // Query the actual window first. Polling then catches late transitions.
+            nextLive=DateTime.MinValue;
+            if(c.Kind!=ActionKind.Stop) {
+                try { PublishShow(ReadShow()); }
+                catch(COMException) { } // A transition can temporarily reject reads.
+            }
+        }
+
+        void UpdateSlide(int index)
+        {
+            if(index<1 || index>pages.Count) return;
+            dynamic source=doc.Slides[index];
+            int id=source.SlideID;
+            var old=pages[index-1];
+            if(id!=old.Id) {if(order==null) BeginOrder(true);return;}
+            Slide updated=reader.Read(source,index,id,old);
+            if(updated.SameContent(old)) return;
+            if((int)source.SlideIndex!=index) {BeginOrder(true);return;}
+            pages[index-1]=updated;
+            int key=selected;
+            Send(()=>{if(Changed!=null) Changed(key,updated);});
+        }
+        int EditingSlide()
+        {
+            try {
+                if((int)doc.Windows.Count==0) return 0;
+                dynamic window=doc.Windows[1];
+                return (int)window.View.Slide.SlideIndex;
+            } catch(COMException) { return 0; }
+        }
+        void Poll()
+        {
+            var time=DateTime.UtcNow;
+            if(time>=nextDocs) Discover();
+            if(doc==null) return;
+            if(time>=nextLive) {
+                nextLive=time.AddMilliseconds(135);
+                var live=ReadShow();
+                PublishShow(live);
+                int size=doc.Slides.Count;
+                bool clean=(int)doc.Saved==-1;
+                if(clean && !saved) {Load();return;}
+                if(!clean && saved) {
+                    scan=0;nextOrder=time.AddMilliseconds(550);
+                    Status("sync");
+                }
+                saved=clean;
+                if((order==null?pages.Count:order.Length)!=size) BeginOrder(true);
+                if(status=="retry" || status=="busy") Status(sorting?"sync":"ready");
+            }
+            if(sorting) { ReadOrder();return; }
+            if(time>=nextEdit && (!saved || !localLoaded)) {
+                int index=EditingSlide();
+                if(index!=edit && edit>0) urgent.Enqueue(edit);
+                edit=index;
+                // A large table can take longer than the polling interval. Leave time
+                // after the read for new slides, reordering and the background scan.
+                try { if(index>0) UpdateSlide(index); }
+                finally { nextEdit=DateTime.UtcNow.AddMilliseconds(160); }
+                if(last.On && last.Index>0 && last.Index!=index && last.Index<=pages.Count &&
+                    pages[last.Index-1].Id!=last.SlideId && order==null) BeginOrder(true);
+                if(index>0) return;
+            }
+            if(urgent.Count>0 && !sorting) {UpdateSlide(urgent.Dequeue());return;}
+            if(order!=null) {ReadOrder();return;}
+            if((!saved || !localLoaded) && time>=nextOrder) { BeginOrder(false);return; }
+            if((!saved || !localLoaded) && time>=nextSections) {
+                nextSections=time.AddSeconds(5);
+                reader.RefreshSections(doc);
+                bool changed=false;
+                for(int i=0;i<pages.Count;i++) {
+                    var loc=reader.Location(i+1);
+                    var s=pages[i];
+                    if(loc.Name==s.Section && loc.Key==s.SectionKey)continue;
+                    pages[i]=s.At(i+1,loc.Key,loc.Name);changed=true;
+                }
+                if(changed)PublishPages();
+            }
+            if((!saved || !localLoaded) && time>=nextScan && pages.Count!=0) {
+                nextScan=time.AddMilliseconds(scan<pages.Count?100:480);
+                int n=(scan++ % pages.Count)+1;
+                if(n!=edit) UpdateSlide(n);
+                if(scan==pages.Count) Status("ready");
+            }
+        }
+    }
+}

@@ -1,0 +1,85 @@
+# MasterPPT Helper
+
+Windows용 PowerPoint 운영 도구입니다. PowerPoint가 슬라이드 쇼를 송출하고, Helper는 열린 문서의 가사를 읽어 운영자용 카드로 보여 줍니다. **0.1.0은 현장 리허설용 첫 빌드입니다.**
+
+## 실행
+
+Windows 10·11, .NET Framework 4.8 이상, Windows 데스크톱용 PowerPoint가 필요합니다. [빌드](#개발-및-테스트) 후 `.codex-work\release\MasterPPT.Helper.exe` 하나를 복사해 실행합니다. 설치나 Office 추가 기능 등록은 필요 없습니다.
+
+1. PowerPoint에서 송출할 파일을 엽니다. 발표자 보기와 송출 모니터는 PowerPoint에서 설정합니다.
+2. Helper를 실행합니다. 첫 연결에서 문서가 하나면 자동으로 선택합니다. 여러 개라면 상단 목록에서 고릅니다. 이름 위에 마우스를 올리면 경로를 확인할 수 있습니다.
+3. 곡 목록이나 검색 결과에서 원하는 가사를 찾습니다. 메뉴는 한국어와 영어를 지원합니다. 메뉴 언어와 카드에 표시하는 가사 언어는 독립적입니다.
+4. **쇼 시작** 또는 F5로 PowerPoint의 기존 설정에 따라 쇼를 시작합니다. 쇼가 꺼져 있을 때 선택한 카드는 미리보기입니다. F5 시작 장은 PowerPoint 설정을 따릅니다.
+5. 쇼가 실행 중이면 가사 카드나 파트 버튼을 누르는 즉시 이동합니다. 현재 송출 장은 녹색으로, 이동 대기는 노란색으로 표시합니다. 곡 목록·셋리스트·검색 결과를 고르면 송출 화면을 유지하면서 해당 위치만 찾아갑니다.
+
+기본 글꼴은 Pretendard입니다. 글꼴 파일은 EXE에 포함하지 않습니다. 설치되지 않은 PC는 Segoe UI와 맑은 고딕 등 시스템 대체 글꼴을 사용합니다. PowerPoint의 서식은 바뀌지 않습니다.
+
+## 단축키
+
+Helper 창에 포커스가 있을 때 동작합니다. PowerPoint가 포커스를 가지면 PowerPoint 자체 단축키가 적용됩니다.
+
+| 키 | 동작 |
+|---|---|
+| F5 / Esc | 쇼 시작 / 종료. 번호 입력·검색 중에는 Esc로 해당 작업부터 취소 |
+| → 또는 ↓ / ← 또는 ↑ | 다음 / 이전. 쇼가 꺼져 있으면 미리보기 |
+| 숫자 + Enter | 빈 장을 포함한 원본 슬라이드 순번으로 이동. 숫자 패드 지원 |
+| Backspace | 입력 번호 한 자리 삭제 |
+| B | 블랙 전환 또는 복귀 |
+| Ctrl+F → Enter | 전체 언어의 슬라이드 텍스트와 곡명 검색. 검색창의 숫자는 검색어로 처리 |
+| Ctrl + 마우스 휠 | 카드 확대·축소. 화면의 ＋, − 버튼으로도 2~10열 조절 |
+
+**블랙 상태에서** 카드나 파트, 방향키, 번호를 선택하면 Helper에 다음 장을 예약합니다. 하단의 ×를 눌러 취소할 수 있습니다. B를 다시 누르면 예약 장으로 이동하거나 기존 화면으로 복귀합니다. PowerPoint에서 직접 장을 넘기면 블랙이 해제될 수 있습니다. Helper 창을 닫아도 PowerPoint와 쇼는 유지합니다.
+
+## 셋리스트와 저장
+
+- 곡을 선택한 후 **＋ 셋리스트**로 추가합니다. 같은 곡을 여러 번 추가할 수 있습니다. 셋리스트 탭에서 ↑, ↓, 삭제를 사용하고 JSON으로 내보내거나 불러옵니다.
+- 태그가 있는 곡은 곡 ID와 제목·첫 가사를 확인합니다. 곡 ID가 없으면 같은 파일 내 구역과 시작 슬라이드 ID를 확인합니다. 일치 여부가 불분명하면 ‘연결 확인 필요’로 남겨 둡니다.
+- 메뉴 언어, 가사 언어, 열 수와 셋리스트는 사용자별 %LOCALAPPDATA%\MasterPPT Helper\settings.json에 저장합니다. 셋리스트에는 연결 확인용 파일 경로·곡명·첫 가사 등이 포함될 수 있습니다.
+- 앱은 PPT에 가사·태그·쇼 설정을 쓰거나 저장하지 않습니다. 저장된 파일은 처음 읽을 때만 보조 자료로 사용하며 이후 편집은 PowerPoint에서 확인합니다.
+
+## 동기화 및 지원 범위
+
+현재 편집 장을 우선 확인하고 나머지 장은 나누어 대조합니다. 저장 전 대량 변경이나 다른 창의 편집은 반영까지 시간이 걸릴 수 있습니다. 상단 새로 고침 버튼으로 문서를 다시 읽을 수 있습니다. 파일이 닫히면 다른 문서로 자동 전환하지 않습니다.
+
+- 지원하는 MasterPPT 레이아웃에서 최대 18개 언어·독음 칸을 인식합니다. 태그가 없는 장도 원래 번호를 유지하며 읽을 수 있는 텍스트는 검색합니다. 식별할 수 없는 언어는 추정하지 않습니다. 이미지 문자는 검색하지 않습니다.
+- 실행 중인 PowerPoint의 한 COM 인스턴스에 연결합니다. 보호된 보기와 별도 프로세스의 문서는 목록에 나타나지 않을 수 있습니다.
+- 이 빌드는 PowerPoint 2010 64비트 14.0.4754.1000 창 모드에서 실제 통합 시험했습니다. Microsoft 365 64비트는 앞선 제어 방식 검증을 진행했습니다. 전체 화면·발표자 보기·듀얼 모니터·32비트 Office 및 다른 버전은 현장 시험이 필요합니다.
+
+## 개발 및 테스트
+
+C#과 WPF, .NET Framework 4.8을 사용합니다. 기본 빌드는 Windows PowerShell 또는 PowerShell에서 프로젝트 루트의 다음 명령으로 실행합니다.
+
+~~~powershell
+.\build.ps1
+~~~
+
+.NET Framework에 포함된 C# 컴파일러를 이용합니다. 추가 NuGet 패키지는 없습니다. Visual Studio에서는 .NET Framework 4.8 타기팅 팩과 함께 [프로젝트 파일](src/MasterPptHelper/MasterPptHelper.csproj)을 열 수 있습니다.
+
+회귀 테스트에는 별도로 준비한 두 시험 파일이 필요합니다. 첫 번째 인수는 48곡 태그 샘플, 두 번째는 42곡 기존 파일입니다. 아래 경로는 각 파일의 위치에 맞게 지정합니다.
+
+~~~powershell
+.\build.ps1 -Tests
+$tagged = 'C:\src\excel2ppt\.codex-work\MasterPPT-48songs-Tags.pptx'
+$legacy = '.\★Wsongs_SMC+HSC_MasterPPT_261205.pptx'
+.\.codex-work\build\HelperTests.exe $tagged $legacy
+.\.codex-work\build\HelperTests.exe --edges $tagged $legacy
+~~~
+
+`--edges`는 매번 별도 사본을 만들어 일부 태그, 연결 정보, 자리표시자, 슬라이드 순서 등을 바꿉니다. 손상된 파일은 PowerPoint에서 열지 않습니다. 파일 판독, 번호 입력, 블랙 예약, 셋리스트와 검색에 대한 30개 검사를 실행합니다.
+
+실제 Office 통합 시험은 따로 실행합니다. 진행 중인 슬라이드 쇼가 없을 때만 실행합니다. 시험 코드가 창 모드로 복사본을 열고, 메모리에서 가사와 태그를 변경하고, 쇼 제어 후 사본을 저장하지 않고 닫습니다. 이 코드는 배포용 EXE에 들어가지 않습니다.
+
+~~~powershell
+$fixture = Join-Path $PWD '.codex-work\build\Helper-Disposable-Test.pptx'
+[System.IO.File]::Copy($tagged, $fixture, $false)
+try { .\.codex-work\build\HelperTests.exe --office }
+finally { [System.IO.File]::Delete($fixture) }
+~~~
+
+추가 통합 시험은 PowerPoint를 먼저 열고 아래 명령으로 실행합니다. 새 빈 문서와 임시 `.ppt` 파일, 두 원본의 읽기 전용 사본을 사용합니다. 시험 중에는 PowerPoint 창과 창 모드 쇼가 열렸다 닫히므로 송출 중에는 실행하지 마세요. 시험이 끝나면 시험용 문서와 사본만 정리합니다.
+
+~~~powershell
+.\.codex-work\build\HelperTests.exe --office-edges $tagged $legacy
+~~~
+
+[앱 소스](src/MasterPptHelper/) · [시험 코드](tests/) · [설계서](docs/MasterPPT-Helper.md) · [사전 검증 기록](docs/verification.md) · [엣지 케이스 시험](docs/edge-tests.md)

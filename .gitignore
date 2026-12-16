@@ -1,0 +1,16 @@
+# Local builds, test artifacts and scratch files
+/.codex-work/
+.vs/
+[Bb]in/
+[Oo]bj/
+*.user
+*.suo
+
+# Local PowerPoint / Excel source documents and Office lock files
+/*.ppt
+/*.pptx
+/*.pptm
+/*.xls
+/*.xlsx
+/*.xlsm
+~$*
