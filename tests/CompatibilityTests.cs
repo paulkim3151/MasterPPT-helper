@@ -128,7 +128,7 @@ namespace MasterPptHelper
                 }
                 var issues=new List<string>();
                 if(v.Window.MinWidth>width || v.Window.MinHeight>height)issues.Add("window minimum");
-                foreach(var name in new[]{"Documents","StartStop","Search","SearchGo","UiLang","Black","Next","Prev",
+                foreach(var name in new[]{"Documents","StartStop","Search","SearchGo","UiLang","SidebarSplitter","Black","Next","Prev",
                     "Add","First","Opening","Language","ZoomIn","ZoomOut","CancelCue","ReturnLive","Board","LiveBox"}) {
                     if(!InFrame(root,(FrameworkElement)v.Window.FindName(name)))issues.Add(name);
                 }
@@ -174,6 +174,7 @@ namespace MasterPptHelper
                 }
             } finally {Thread.CurrentThread.CurrentCulture=current;Thread.CurrentThread.CurrentUICulture=ui;}
             Edge("locked settings on Unicode path preserve prior values",LockedSettings);
+            Edge("sidebar resizing, preferences and live state",Sidebar);
             Edge("models Office busy HRESULTs",()=>OfficeReader.IsBusy(new COMException("",unchecked((int)0x80010001))) &&
                 OfficeReader.IsBusy(new COMException("",unchecked((int)0x8001010A))) &&
                 !OfficeReader.IsBusy(new COMException("",unchecked((int)0x80070005))));

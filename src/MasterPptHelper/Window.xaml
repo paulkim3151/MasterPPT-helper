@@ -224,8 +224,8 @@
    </Grid>
   </Border>
   <Grid Grid.Row="1">
-   <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarWidth" Width="255"/><ColumnDefinition/></Grid.ColumnDefinitions>
-   <Border Background="#171F2C" BorderBrush="#2D394C" BorderThickness="0,0,1,0" Padding="12,14,10,14">
+   <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarWidth" Width="255" MinWidth="168"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Border Background="#171F2C" Padding="12,14,11,14">
     <DockPanel>
      <UniformGrid x:Name="Tabs" Rows="1" Columns="2" DockPanel.Dock="Top" Margin="1,0,1,12">
       <Button x:Name="Songs" Margin="0,0,3,0" Padding="5,8"/><Button x:Name="Setlist" Margin="3,0,0,0" Padding="5,8"/>
@@ -250,6 +250,28 @@
      </Grid>
     </DockPanel>
    </Border>
+   <GridSplitter x:Name="SidebarSplitter" Grid.Column="0" Panel.ZIndex="1" Width="10" Margin="0,0,-5,0"
+       HorizontalAlignment="Right" VerticalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="CurrentAndNext"
+       ShowsPreview="False" Cursor="SizeWE" Focusable="False" AutomationProperties.Name="{Binding ToolTip,RelativeSource={RelativeSource Self}}">
+    <GridSplitter.Template>
+     <ControlTemplate TargetType="GridSplitter">
+      <Grid Background="Transparent">
+       <Border x:Name="rule" Width="1" Background="#2D394C"/>
+       <Border x:Name="grip" Width="4" Height="38" CornerRadius="2" Background="#52637B"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="rule" Property="Background" Value="#428D7E"/>
+        <Setter TargetName="grip" Property="Background" Value="#61E3B5"/>
+       </Trigger>
+       <Trigger Property="IsDragging" Value="True">
+        <Setter TargetName="rule" Property="Background" Value="#61E3B5"/>
+        <Setter TargetName="grip" Property="Background" Value="#89F3CD"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </GridSplitter.Template>
+   </GridSplitter>
    <DockPanel Grid.Column="1" Margin="14,14,11,0">
     <Grid DockPanel.Dock="Top" Margin="6,0,8,11">
      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

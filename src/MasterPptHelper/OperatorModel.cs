@@ -38,6 +38,7 @@ namespace MasterPptHelper
     {
         [DataMember] public bool English;
         [DataMember] public int Language=10, Columns=5;
+        [DataMember] public int SidebarWidth; // Zero keeps the responsive default, including for older settings.
         [DataMember] public List<SetEntry> Setlist=new List<SetEntry>();
         public static string FilePath {
             get {return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

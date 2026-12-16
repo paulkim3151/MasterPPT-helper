@@ -22,6 +22,22 @@ namespace MasterPptHelper
         }
         void BindCommands()
         {
+            var sidebar=Get<ColumnDefinition>("SidebarWidth");
+            var splitter=Get<GridSplitter>("SidebarSplitter");
+            double initialWidth=0;
+            splitter.DragStarted+=delegate {initialWidth=sidebar.Width.Value;};
+            splitter.DragCompleted+=delegate(object sender,DragCompletedEventArgs e) {
+                if(e.Canceled || sidebar.Width.Value==initialWidth)return;
+                Model.Settings.SidebarWidth=(int)Math.Round(sidebar.Width.Value);
+                SaveSettings();
+            };
+            splitter.PreviewMouseDoubleClick+=delegate(object sender,MouseButtonEventArgs e) {
+                if(e.ChangedButton!=MouseButton.Left)return;
+                e.Handled=true;
+                Model.Settings.SidebarWidth=0;
+                ApplySidebarWidth(Get<Grid>("Root").ActualWidth);
+                SaveSettings();
+            };
             Click("Refresh",Refresh);Click("Retry",Refresh);
             Click("UiLang",delegate {Model.Settings.English=!En;toastText=""; Localize();Render(true);SaveSettings();});
             Click("StartStop",delegate {Dispatch(Model.Make(Model.Live.On?ActionKind.Stop:ActionKind.Start));});

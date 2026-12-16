@@ -66,7 +66,7 @@ namespace MasterPptHelper
             Get<Grid>("Root").SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
                 double width=args.NewSize.Width;
                 bool compact=args.NewSize.Height<520;
-                Get<ColumnDefinition>("SidebarWidth").Width=new GridLength(width<980?184:width<1200?215:width>1510?278:244);
+                if(args.WidthChanged) ApplySidebarWidth(width);
                 Get<RowDefinition>("HeaderRow").Height=new GridLength(compact?50:64);
                 Get<RowDefinition>("FooterRow").Height=new GridLength(compact?35:42);
                 Get<ScrollViewer>("PartStrip").MaxHeight=compact?40:110;
@@ -103,6 +103,16 @@ namespace MasterPptHelper
             Render(true);
         }
 
+        void ApplySidebarWidth(double width)
+        {
+            var sidebar=Get<ColumnDefinition>("SidebarWidth");
+            // Keep the slide controls usable. Narrow windows only clamp the displayed width.
+            sidebar.MaxWidth=Math.Max(sidebar.MinWidth,Math.Min(width/2,width-620));
+            double preferred=Model.Settings.SidebarWidth;
+            if(preferred<=0)preferred=width<980?184:width<1200?215:width>1510?278:244;
+            sidebar.Width=new GridLength(Math.Max(sidebar.MinWidth,Math.Min(preferred,sidebar.MaxWidth)));
+        }
+
         void Localize()
         {
             ButtonText("UiLang",T("EN","한국어"));
@@ -126,6 +136,8 @@ namespace MasterPptHelper
             Btn("CancelCue").ToolTip=T("입력 또는 예약 취소","Cancel input or cue");
             Btn("Up").ToolTip=T("위로","Move up");Btn("Down").ToolTip=T("아래로","Move down");
             language.ToolTip=T("운영 화면의 가사 언어","Operator lyric language");
+            Get<GridSplitter>("SidebarSplitter").ToolTip=T("드래그로 사이드바 너비 조절 · 더블클릭으로 기본 너비 복원",
+                "Drag to resize the sidebar. Double-click to restore the default width.");
             Txt("PickHint").Text=T("열린 PowerPoint 문서 선택","Select an open PowerPoint file");
         }
 
