@@ -63,8 +63,14 @@ namespace MasterPptHelper
             resize.Tick+=delegate {resize.Stop();BuildRows();Scroll(Model.FocusNumber);};
             toast=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
             toast.Tick+=delegate {toast.Stop();toastText="";Footer();};
-            Window.SizeChanged+=delegate {
-                Get<ColumnDefinition>("SidebarWidth").Width=new GridLength(Window.ActualWidth<1200?215:Window.ActualWidth>1510?278:244);
+            Get<Grid>("Root").SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
+                double width=args.NewSize.Width;
+                bool compact=args.NewSize.Height<520;
+                Get<ColumnDefinition>("SidebarWidth").Width=new GridLength(width<980?184:width<1200?215:width>1510?278:244);
+                Get<RowDefinition>("HeaderRow").Height=new GridLength(compact?50:64);
+                Get<RowDefinition>("FooterRow").Height=new GridLength(compact?35:42);
+                Get<ScrollViewer>("PartStrip").MaxHeight=compact?40:110;
+                Visible("Brand",width>=950);
             };
             board.SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
                 if(args.WidthChanged){resize.Stop();resize.Start();}

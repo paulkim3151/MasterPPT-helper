@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="MasterPPT Helper" Width="1460" Height="900" MinWidth="1000" MinHeight="620"
+ Title="MasterPPT Helper" Width="1460" Height="900" MinWidth="820" MinHeight="392"
  Background="#10151F" Foreground="#F4F7FB" WindowStartupLocation="CenterScreen"
  FontFamily="Pretendard, Segoe UI, Malgun Gothic" FontSize="14" UseLayoutRounding="True"
  TextOptions.TextFormattingMode="Display">
@@ -184,7 +184,7 @@
   </DataTemplate>
  </Window.Resources>
  <Grid x:Name="Root" Focusable="True" Background="#10151F">
-  <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition/><RowDefinition Height="42"/></Grid.RowDefinitions>
+  <Grid.RowDefinitions><RowDefinition x:Name="HeaderRow" Height="64"/><RowDefinition/><RowDefinition x:Name="FooterRow" Height="42"/></Grid.RowDefinitions>
   <Border Background="#19212E" BorderBrush="#2D3849" BorderThickness="0,0,0,1" Padding="19,0">
    <Grid>
     <Grid.ColumnDefinitions>
@@ -196,7 +196,7 @@
       <Border Background="#56DBAF" Margin="1" CornerRadius="3"/><Border Background="#56DBAF" Margin="1" CornerRadius="3"/>
       <Border Background="#56DBAF" Margin="1" CornerRadius="3"/><Border Background="#F2F8FF" Margin="1" CornerRadius="3"/>
      </UniformGrid>
-     <TextBlock Text="MasterPPT Helper" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18" Margin="10,0,0,0"/>
+     <TextBlock x:Name="Brand" Text="MasterPPT Helper" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="18" Margin="10,0,0,0"/>
     </StackPanel>
     <Grid Grid.Column="1">
      <ComboBox x:Name="Documents" DisplayMemberPath="Name">
@@ -282,7 +282,9 @@
       <Button x:Name="Opening" Margin="7,0,0,0"/>
      </StackPanel>
     </DockPanel>
-    <WrapPanel x:Name="Parts" DockPanel.Dock="Top" Margin="5,0,4,0"/>
+    <ScrollViewer x:Name="PartStrip" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="110" Focusable="False">
+     <WrapPanel x:Name="Parts" Margin="5,0,4,0"/>
+    </ScrollViewer>
     <Border DockPanel.Dock="Top" Height="1" Background="#2A3749" Margin="5,4,8,9"/>
     <Grid>
      <ListBox x:Name="Board" ItemTemplate="{StaticResource SlideRow}" Focusable="False">

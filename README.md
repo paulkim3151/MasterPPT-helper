@@ -44,6 +44,7 @@ Helper 창에 포커스가 있을 때 동작합니다. PowerPoint가 포커스�
 - 지원하는 MasterPPT 레이아웃에서 최대 18개 언어·독음 칸을 인식합니다. 태그가 없는 장도 원래 번호를 유지하며 읽을 수 있는 텍스트는 검색합니다. 식별할 수 없는 언어는 추정하지 않습니다. 이미지 문자는 검색하지 않습니다.
 - 실행 중인 PowerPoint의 한 COM 인스턴스에 연결합니다. 보호된 보기와 별도 프로세스의 문서는 목록에 나타나지 않을 수 있습니다.
 - 이 빌드는 PowerPoint 2010 64비트 14.0.4754.1000 창 모드에서 실제 통합 시험했습니다. Microsoft 365 64비트는 앞선 제어 방식 검증을 진행했습니다. 전체 화면·발표자 보기·듀얼 모니터·32비트 Office 및 다른 버전은 현장 시험이 필요합니다.
+- [환경별 호환성 보고서](docs/compatibility.md)에서 Office 버전별 검증 범위, 32·64비트 조합, 작은 화면과 배율, 읽기 전용 진단 방법을 확인할 수 있습니다.
 
 ## 개발 및 테스트
 
@@ -59,6 +60,7 @@ C#과 WPF, .NET Framework 4.8을 사용합니다. 기본 빌드는 Windows Power
 
 ~~~powershell
 .\build.ps1 -Tests
+.\.codex-work\build\HelperTests.exe --compat
 $tagged = 'C:\src\excel2ppt\.codex-work\MasterPPT-48songs-Tags.pptx'
 $legacy = '.\★Wsongs_SMC+HSC_MasterPPT_261205.pptx'
 .\.codex-work\build\HelperTests.exe $tagged $legacy

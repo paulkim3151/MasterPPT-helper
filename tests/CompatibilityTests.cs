@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace MasterPptHelper
+{
+    internal static partial class Tests
+    {
+        // In-memory, 1-based stand-ins for the late-bound Office members used here.
+        // This checks the client's decisions, not the behavior of an Office release.
+        internal sealed class OneBased
+        {
+            readonly object[] data;
+            public OneBased(params object[] data) { this.data=data; }
+            public int Count { get {return data.Length;} }
+            public object this[int index] {get {return data[index-1];}}
+            public object FindBySlideID(int id) {return data.Cast<dynamic>().Single(s=>s.SlideID==id);}
+        }
+        internal sealed class Unavailable
+        {
+            public string Name {get {throw new UnauthorizedAccessException("fixture");}}
+        }
+        internal sealed class UnavailablePath
+        {
+            public string Name {get {return "restricted";}}
+            public string FullName {get {throw new COMException("fixture",unchecked((int)0x80070005));}}
+        }
+        internal sealed class ShowView
+        {
+            public int State {get;set;}
+            public object Slide {get;set;}
+            public int Jumps {get;private set;}
+            public void GotoSlide(int n,int reset) {
+                if(n!=1 || reset!=0)throw new InvalidOperationException("Incorrect resume target");
+                Jumps++;State=1;
+            }
+        }
+        static void SimulateOffice(string version,bool restricted)
+        {
+            var page=new {SlideIndex=1,SlideID=301,Tags=new OneBased(),Shapes=new OneBased(
+                new {Id=11,Type=17,HasTable=0,HasTextFrame=-1,TextFrame=new {TextRange=new {Text="로컬 저장 없이 Live"}}})};
+            var doc=new {Name="예배.pptx",FullName="https://example.invalid/예배.pptx",Saved=-1,
+                Slides=new OneBased(page),Windows=new OneBased()};
+            var view=new ShowView{State=3,Slide=page};
+            var host=new {Version=version,
+                Presentations=restricted ? new OneBased(new Unavailable(),doc,new UnavailablePath()) : new OneBased(doc),
+                SlideShowWindows=new OneBased(new {Presentation=doc,View=view})};
+            var model=new OperatorModel(new Preferences());
+            var documents=new List<Document>();
+            using(var bridge=new PowerPointBridge(System.Windows.Threading.Dispatcher.CurrentDispatcher,()=>host)) {
+                bridge.Documents+=items=>documents=items;
+                bridge.Loaded+=(key,slides)=>model.Replace(new Deck(slides));
+                bridge.Changed+=(key,s)=>model.Replace(new Deck(new[]{s}));
+                bridge.Playback+=(key,state)=>model.Confirm(state);
+                Await(()=>documents.Count==1 && documents[0].Name==doc.Name,"model "+version+" discover accessible file",1600);
+                model.Reset(documents[0]);
+                bridge.Select(model.Target.Key);
+                Await(()=>model.Live.Black && model.Deck.Search("로컬 저장 없이 LIVE").Count()==1,"model "+version+" COM-only text",2000);
+                bridge.Command(model.Toggle());
+                Await(()=>model.Live.On && model.Live.State==1,"model "+version+" resume",1500);
+                Check(view.Jumps==(version=="16.0"?0:1),"model "+version+" resume command");
+            }
+        }
+        static void LateOffice()
+        {
+            int attempts=0;
+            var doc=new {Name="Demo",FullName="Demo"};
+            var host=new {Version="16.0",Presentations=new OneBased(doc)};
+            var count=-1;
+            using(var bridge=new PowerPointBridge(System.Windows.Threading.Dispatcher.CurrentDispatcher,delegate {
+                if(Interlocked.Increment(ref attempts)==1) throw new COMException("not running",unchecked((int)0x800401E3));
+                return host;
+            })) {
+                bridge.Documents+=items=>count=items.Count;
+                Await(()=>count==0,"model no initial active object");
+                bridge.Refresh();
+                Await(()=>count==1,"model active object registers later");
+            }
+        }
+        static Slide SampleSlide(int i)
+        {
+            var s=new Slide{Id=300+i,Number=i,Section="여러 언어 예시\nSample multilingual title",SectionKey="song",
+                SearchText="한글 가사\nHello from the choir\nمرحبا"};
+            s.Lyrics[10]="한글 가사";s.Lyrics[11]="Hello from the choir";s.Lyrics[23]="مرحبا";
+            s.Tags["PART"]="C1";s.Tags["PART_PAGE"]="1";s.Tags["PART_TOTAL"]="1";s.Tags["OCCURRENCE"]=i.ToString();
+            return s;
+        }
+        static bool InFrame(Grid root,FrameworkElement e)
+        {
+            if(e.Visibility!=Visibility.Visible || e.ActualWidth<8 || e.ActualHeight<8)return false;
+            Rect b=e.TransformToAncestor(root).TransformBounds(new Rect(e.RenderSize));
+            for(DependencyObject node=e;node!=root;node=VisualTreeHelper.GetParent(node)) {
+                var item=(FrameworkElement)node;
+                var clip=VisualTreeHelper.GetClip(item);
+                if(clip==null)continue;
+                var bounds=item.TransformToAncestor(root).TransformBounds(clip.Bounds);
+                bounds.Inflate(2,2);
+                if(!bounds.Contains(b))return false;
+            }
+            return b.Left>=-1 && b.Top>=-1 && b.Right<=root.ActualWidth+1 && b.Bottom<=root.ActualHeight+1;
+        }
+        static bool Layout(int width,int height,bool english)
+        {
+            var v=new MainWindow(new Preferences{English=english,Language=english?23:10},false);
+            try {
+                // Deliberately skip Pretendard for one series. No system fonts or DPI settings are changed.
+                if(english)v.Window.FontFamily=new FontFamily("Segoe UI, Malgun Gothic");
+                var doc=new Document{Key=1,Name="테스트 파일 ★ multilingual and long file name.pptx",Path="Test",Version="16.0"};
+                var picker=(ComboBox)v.Window.FindName("Documents");
+                picker.ItemsSource=new[]{doc};picker.SelectedIndex=0;
+                var slides=Enumerable.Range(1,6).Select(SampleSlide).ToList();
+                slides[0].SearchText="";slides[0].Lyrics.Clear();slides[0].Tags.Clear();slides[0].Tags["SLIDE_TYPE"]="BLANK";
+                v.LoadPages(1,slides);
+                v.ShowPlayback(1,new LiveState{Session=4,SlideId=303,Index=3,State=3});
+                v.Choose(slides[4]);
+                var root=(Grid)v.Window.Content;
+                root.Width=width;root.Height=height;
+                for(int i=0;i<3;i++) {
+                    root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();
+                    Pump(i==0?120:12);
+                }
+                var issues=new List<string>();
+                if(v.Window.MinWidth>width || v.Window.MinHeight>height)issues.Add("window minimum");
+                foreach(var name in new[]{"Documents","StartStop","Search","SearchGo","UiLang","Black","Next","Prev",
+                    "Add","First","Opening","Language","ZoomIn","ZoomOut","CancelCue","ReturnLive","Board","LiveBox"}) {
+                    if(!InFrame(root,(FrameworkElement)v.Window.FindName(name)))issues.Add(name);
+                }
+                var board=(ListBox)v.Window.FindName("Board");
+                var cards=Descendants<Button>(board).Where(b=>b.Tag is Card).Take(5).ToList();
+                if(cards.Count!=5 || cards.Any(b=>!InFrame(root,b)))issues.Add("first row");
+                if(english && !cards.Any(b=>((Card)b.Tag).Direction==FlowDirection.RightToLeft))issues.Add("RTL");
+                if(width==853 || width==1000) Render(v,"screen-"+width+(english?"-en":"-ko"),width,height);
+                if(issues.Count>0)Console.WriteLine("Layout: "+string.Join(", ",issues));
+                return issues.Count==0;
+            } finally {v.Window.Close();}
+        }
+        static bool LockedSettings()
+        {
+            var path=Path.Combine(work,"설정 ★ "+Guid.NewGuid().ToString("N")+".json");
+            try {
+                JsonFile.Write(path,new Preferences{Columns=6});
+                bool rejected=false;
+                using(File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None)) {
+                    try { JsonFile.Write(path,new Preferences{Columns=7}); }
+                    catch(IOException) {rejected=true;}
+                    catch(UnauthorizedAccessException) {rejected=true;}
+                }
+                return rejected && JsonFile.Read<Preferences>(path).Columns==6 &&
+                    Directory.GetFiles(work,Path.GetFileName(path)+".*.tmp").Length==0;
+            } finally {if(File.Exists(path))File.Delete(path);}
+        }
+        static void Compatibility()
+        {
+            var current=Thread.CurrentThread.CurrentCulture;
+            var ui=Thread.CurrentThread.CurrentUICulture;
+            try {
+                foreach(string name in new[]{"ko-KR","en-US","zh-CN","ja-JP","de-DE","tr-TR","ar-SA"}) {
+                    var local=CultureInfo.GetCultureInfo(name);
+                    Thread.CurrentThread.CurrentCulture=Thread.CurrentThread.CurrentUICulture=local;
+                    Edge("culture "+name,()=>{
+                        var deck=new Deck(new[]{SampleSlide(1)});
+                        var model=new OperatorModel(new Preferences{Language=23});
+                        model.Replace(deck);
+                        return Words.Number("0042")==42 && model.Caption(deck.At(1))=="مرحبا" &&
+                            deck.Search("CHOIR").Any() && deck.Search("한글 가사").Any() && deck.At(1).PartStart;
+                    });
+                }
+            } finally {Thread.CurrentThread.CurrentCulture=current;Thread.CurrentThread.CurrentUICulture=ui;}
+            Edge("locked settings on Unicode path preserve prior values",LockedSettings);
+            Edge("models Office busy HRESULTs",()=>OfficeReader.IsBusy(new COMException("",unchecked((int)0x80010001))) &&
+                OfficeReader.IsBusy(new COMException("",unchecked((int)0x8001010A))) &&
+                !OfficeReader.IsBusy(new COMException("",unchecked((int)0x80070005))));
+            Edge("application starts later",()=>{LateOffice();return true;});
+            foreach(var version in new[]{"14.0","15.0","16.0"})
+                Edge("simulated version "+version,()=>{SimulateOffice(version,false);return true;});
+            Edge("isolate access denied in one document",()=>{SimulateOffice("16.0",true);return true;});
+            // Client areas in logical pixels. These are not physical monitor tests.
+            foreach(bool english in new[]{false,true}) {
+                foreach(var r in new[]{new Size(1600,900),new Size(1366,680),new Size(1280,632),
+                       new Size(1093,526),new Size(1024,680),new Size(1000,540),new Size(960,452),
+                       new Size(911,424),new Size(853,392)}) {
+                    Edge("layout "+r.Width+"x"+r.Height+(english?" EN fallback":" KO"),
+                         ()=>Layout((int)r.Width,(int)r.Height,english));
+                }
+            }
+            Console.WriteLine("Compatibility scenarios "+(runs-errors)+"/"+runs);
+            if(errors!=0)throw new Exception(errors+" compatibility scenarios failed");
+        }
+    }
+}

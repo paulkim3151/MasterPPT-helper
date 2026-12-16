@@ -18,6 +18,7 @@ namespace MasterPptHelper
         public event Action<int,LiveState> Playback;
         public event Action<int,string> Notice;
         readonly Dispatcher ui;
+        readonly Func<object> getApplication;
         Dispatcher worker;
         readonly ManualResetEvent ready=new ManualResetEvent(false);
         readonly Dictionary<int,object> docs=new Dictionary<int,object>();
@@ -36,9 +37,13 @@ namespace MasterPptHelper
         int orderPos;
         DateTime nextOrder;
 
-        public PowerPointBridge(Dispatcher dispatcher)
+        public PowerPointBridge(Dispatcher dispatcher) : this(dispatcher,
+            ()=>Marshal.GetActiveObject("PowerPoint.Application")) { }
+
+        internal PowerPointBridge(Dispatcher dispatcher, Func<object> getApplication)
         {
             ui=dispatcher;
+            this.getApplication=getApplication;
             var thread=new Thread(Run) { IsBackground=true, Name="PowerPoint STA" };
             thread.SetApartmentState(ApartmentState.STA);thread.Start();ready.WaitOne();
         }
@@ -129,7 +134,7 @@ namespace MasterPptHelper
         {
             nextDocs=DateTime.UtcNow.AddMilliseconds(1300);
             if(app==null) {
-                try {app=Marshal.GetActiveObject("PowerPoint.Application");}
+                try {app=getApplication();}
                 catch(COMException) { PublishDocs(new List<Document>());return; }
             }
             var current=new List<Document>();
@@ -138,11 +143,19 @@ namespace MasterPptHelper
                 dynamic all=app.Presentations;
                 int count=all.Count;
                 for(int i=1;i<=count;i++) {
-                    dynamic p=all[i];
-                    int key=0;
-                    foreach(var pair in docs) if(Same(pair.Value,(object)p)) {key=pair.Key;break;}
-                    if(key==0) { key=++serial;docs[key]=p; }
-                    current.Add(new Document{Key=key,Name=p.Name,Path=p.FullName,Version=ver});
+                    try {
+                        dynamic p=all[i];
+                        string name=p.Name,path=p.FullName;
+                        int key=0;
+                        foreach(var pair in docs) if(Same(pair.Value,(object)p)) {key=pair.Key;break;}
+                        if(key==0) { key=++serial;docs[key]=p; }
+                        current.Add(new Document{Key=key,Name=name,Path=path,Version=ver});
+                    } catch(UnauthorizedAccessException) {
+                        // An inaccessible presentation must not hide the other documents.
+                        continue;
+                    } catch(COMException ex) {
+                        if(ex.ErrorCode!=unchecked((int)0x80070005)) throw;
+                    }
                 }
                 failures=0;
             } catch(COMException ex) {
