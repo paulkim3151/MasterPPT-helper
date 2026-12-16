@@ -87,6 +87,7 @@ namespace MasterPptHelper
         public int Document, Session, Id, ExpectedNumber, FromId;
         public ActionKind Kind;
         public readonly DateTime Created=DateTime.UtcNow;
+        public bool Expired {get {return (DateTime.UtcNow-Created).TotalMilliseconds>1100;} }
     }
     internal sealed class LiveState
     {
@@ -186,6 +187,12 @@ namespace MasterPptHelper
         {
             if(Target==null) return null;
             if(kind==ActionKind.Start ? Live.On : !Live.On) return null;
+            if(kind==ActionKind.Start) {
+                var focus=Deck.At(FocusNumber);
+                if(focus==null || focus.Id<=0) return null;
+                id=focus.Id;
+                number=focus.Number;
+            }
             return new Request {Kind=kind,Id=id,ExpectedNumber=number,Document=Target.Key,
                 Session=Live.Session,FromId=Live.SlideId};
         }

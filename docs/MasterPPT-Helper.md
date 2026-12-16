@@ -15,7 +15,7 @@
 | 조작 | 기본 동작 제안 |
 |---|---|
 | 대상 선택 | 열린 프레젠테이션의 이름과 경로를 함께 표시한다. 이미 쇼가 있으면 그 창에 연결한다. 쇼 도중 다른 파일로 자동 전환하지 않는다. |
-| 쇼 시작 | 버튼과 F5를 제안한다. 이미 실행 중이면 중복 시작하지 않는다. PowerPoint의 기존 시작 범위와 모니터 설정을 따른다. |
+| 쇼 시작 | F5와 쇼 시작 버튼은 Helper에서 선택한 장부터 시작한다. 쇼 대기 중에는 시작할 번호를 표시한다. 대상 문서와 장 번호, 슬라이드 ID를 재확인하고 이미 실행 중인 쇼는 중복 시작하지 않는다. PowerPoint의 쇼 범위와 모니터 설정은 변경하지 않는다. |
 | 슬라이드 카드 클릭 | 가사를 표시할 수 없는 번호 카드도 같은 방식으로 조작한다. 쇼가 진행 중이면 한 번에 해당 장으로 이동한다. 쇼가 꺼져 있으면 미리보기만 선택한다. 블랙 중에는 대기 번호만 바꾼다. |
 | 오른쪽·아래 / 왼쪽·위 | 다음 / 이전으로 진행한다. 빈 장도 순서에 포함한다. 키를 길게 누를 때 연속 입력을 기본 차단한다. |
 | 숫자와 Enter | 상단 숫자키와 숫자 패드를 모두 받는다. 원본 순서의 1부터 마지막 장까지 허용한다. 표시 언어·검색 결과·필터·확대 상태와 무관하다. |
@@ -68,7 +68,8 @@ PowerPoint에 연결되어 대상을 확인할 수 있으면 태그 없이도 �
 | 실행 환경 | C# / .NET Framework 4.8 / WPF / MVVM / AnyCPU. 운영 PC에 4.8 이상이 있다는 조건에서 프레임워크 자체를 배포하지 않는다. [Windows 기본 포함 버전](https://learn.microsoft.com/en-us/dotnet/framework/install/on-windows-and-server)을 확인한다. |
 | 배포 | 설치 마법사·MSIX·Office 추가 기능 등록 없이 EXE를 복사해 실행하는 방식을 목표로 한다. UI 번역은 내장 리소스로 두고 글꼴은 Windows와 현장 PC에서 확인한다. 외부 번역 파일을 선택하면 폴더 복사 방식도 가능하다. |
 | PowerPoint 연결 | 실행 중인 PowerPoint의 COM 개체에 연결한다. [Presentations](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.application.presentations)에서 고른 문서와 그 문서의 [SlideShowWindow](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.presentation.slideshowwindow)를 고정한다. Office 전용 설치 라이브러리에 의존하지 않도록 late binding을 우선한다. 여러 독립 인스턴스가 존재하는 환경은 별도 탐색이 필요하다. |
-| 제어 | [Run](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowsettings.run), [Exit](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.exit), [Next](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.next), [Previous](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.previous), [GotoSlide](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.gotoslide), [State](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.state)를 사용한다. 키 전송이나 전역 키 가로채기를 피한다. |
+| 시작 | [쇼 범위](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowsettings.rangetype)가 제한되어 있으면 시작 번호가 범위에 속하는지 또는 [사용자 지정 쇼에 해당 ID가 있는지](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.namedslideshow.slideids) 확인한다. 대상 편집 창에서 [View.GotoSlide](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.view.gotoslide)로 선택한 장을 연다. 활성 창의 대상과 선택을 확인한 뒤 [ExecuteMso](https://learn.microsoft.com/en-us/office/vba/api/office.commandbars.executemso)로 `SlideShowFromCurrent`를 실행한다. 확인에 실패하면 시작을 취소하고 운영자에게 알린다. |
+| 쇼 제어 | [Exit](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.exit), [Next](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.next), [Previous](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.previous), [GotoSlide](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.gotoslide), [State](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.state)를 사용한다. 키 전송이나 전역 키 가로채기를 피한다. |
 | 실시간 데이터 | 열려 있는 PowerPoint의 현재 값이 기준이다. COM으로 슬라이드, 도형 텍스트, 구역과 태그를 읽는다. 저장된 로컬 PPTX의 ZIP/XML은 첫 화면과 검색 준비를 빠르게 하는 보조 수단이다. |
 | 화면과 검색 | 한 장의 가사, 태그, 검색 문자열을 함께 갱신한다. UI는 [WPF 행 가상화와 컨테이너 재사용](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/optimizing-performance-controls)을 사용한다. 가사 검색은 메모리에서 수행한다. 각 슬라이드를 이미지로 변환할 필요가 없다. |
 | 설정과 셋리스트 | 사용자 설정과 셋리스트만 별도 JSON에 저장한다. 셋리스트 내보내기·가져오기를 지원하고, 쓰기 권한이 없는 위치에서도 실행 가능하게 한다. 원본 가사 전체를 별도 DB로 복제할 필요가 없다. |

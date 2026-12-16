@@ -76,6 +76,11 @@ namespace MasterPptHelper
                 Await(()=>m.Live.Index==2 && m.Live.SlideId==secondId,"number directly targets hidden slide");
                 KeyPress(v,Key.Escape);
                 Await(()=>!m.Live.On && app.SlideShowWindows.Count==0,"no metadata stop");
+                v.Choose(m.Deck.At(2));
+                KeyPress(v,Key.F5);
+                Await(()=>m.Live.On && m.Live.SlideId==secondId,"F5 starts at explicitly selected hidden slide");
+                KeyPress(v,Key.Escape);
+                Await(()=>!m.Live.On && app.SlideShowWindows.Count==0,"exit hidden slide");
                 v.Choose(m.Deck.At(3));
                 third.MoveTo(1);
                 scratch.Windows[1].View.GotoSlide(1);
@@ -178,12 +183,19 @@ namespace MasterPptHelper
                     two.SlideShowWindow.View.Exit();
                     Await(()=>!m.Live.On && m.Target!=null && m.Target.Path==b,"external end retains selection");
                     Check(two.SlideShowSettings.ShowType==2 && app.SlideShowWindows.Count==0 && m.Target.Path==b,"restart guard");
-                    KeyPress(v,Key.F5);
+                    int expected=round==1?620:round==2?1:46;
+                    if(round>1)v.Choose(m.Deck.At(expected));
+                    if(round==3) {
+                        one.Windows[1].Activate();
+                        Check((string)app.ActiveWindow.Presentation.FullName==a,"other file active before F5");
+                    }
+                    Check(m.FocusNumber==expected,"standby selection "+expected);
+                    if(round==2)Click(v,"StartStop");else KeyPress(v,Key.F5);
                     try {
-                        Await(()=>m.Live.On && m.Live.Session!=oldSession && m.Live.Index==1 && two.SlideShowWindow.View.Slide.SlideIndex==1,
-                            "restart "+round+" fresh session at first slide");
+                        Await(()=>m.Live.On && m.Live.Session!=oldSession && m.Live.Index==expected && two.SlideShowWindow.View.Slide.SlideIndex==expected,
+                            "restart "+round+" fresh session at slide "+expected);
                     } finally {
-                        Console.WriteLine("After F5 windows="+app.SlideShowWindows.Count+" session="+m.Live.Session+
+                        Console.WriteLine("After start windows="+app.SlideShowWindows.Count+" session="+m.Live.Session+
                             " index="+m.Live.Index+" message="+((TextBlock)v.Window.FindName("Help")).Text);
                     }
                 }
@@ -218,8 +230,28 @@ namespace MasterPptHelper
                 one.SlideShowSettings.StartingSlide=40;
                 one.SlideShowSettings.EndingSlide=43;
                 Check(one.SlideShowSettings.ShowType==2 && app.SlideShowWindows.Count==0 && m.Target.Path==a,"final window guard");
+                var help=(TextBlock)v.Window.FindName("Help");
+                v.Choose(m.Deck.At(59));
                 KeyPress(v,Key.F5);
-                Await(()=>m.Live.On && m.Live.Index==40 && m.Live.SlideId==original.Id,"F5 respects presentation 40-43 range");
+                Await(()=>help.Text.Contains("쇼 범위") && app.SlideShowWindows.Count==0,"cancel F5 outside 40-43 without showing slide 40");
+                v.Choose(m.Deck.At(42));
+                KeyPress(v,Key.F5);
+                Await(()=>m.Live.On && m.Live.Index==42 && m.Live.SlideId==m.Deck.At(42).Id,"F5 starts at 42 inside custom range");
+                Check(one.SlideShowSettings.RangeType==2 && one.SlideShowSettings.StartingSlide==40 &&
+                    one.SlideShowSettings.EndingSlide==43,"F5 preserves presentation 40-43 range");
+                KeyPress(v,Key.Escape);
+                Await(()=>!m.Live.On && app.SlideShowWindows.Count==0 && !help.Text.Contains("쇼 범위"),"end ranged show");
+                dynamic settings=one.SlideShowSettings;
+                settings.NamedSlideShows.Add("F5 test",new[]{m.Deck.At(50).Id,m.Deck.At(42).Id,m.Deck.At(45).Id});
+                settings.RangeType=3;
+                settings.SlideShowName="F5 test";
+                v.Choose(m.Deck.At(43));
+                KeyPress(v,Key.F5);
+                Await(()=>help.Text.Contains("쇼 범위") && app.SlideShowWindows.Count==0,"cancel F5 outside named show");
+                v.Choose(m.Deck.At(42));
+                Click(v,"StartStop");
+                Await(()=>m.Live.On && m.Live.SlideId==m.Deck.At(42).Id,"button starts on the second member of named show");
+                Check(settings.RangeType==3 && settings.SlideShowName=="F5 test","named show selection preserved");
                 v.Window.Close();v=null;Pump(500);
                 Check(app.SlideShowWindows.Count==1 && (string)app.SlideShowWindows[1].Presentation.FullName==a,"helper exit preserves show");
             } finally {

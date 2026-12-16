@@ -191,6 +191,7 @@ namespace MasterPptHelper
         internal void ShowPlayback(int key,LiveState state)
         {
             if(!Current(key))return;
+            if(state.On && !Model.Live.On) {toast.Stop();toastText="";}
             Model.Confirm(state);
             if(Model.Follow && tab==1 && Model.FocusSong!=null && Model.Settings.Setlist.Count>0) {
                 var list=Model.Settings.Setlist;
@@ -203,9 +204,15 @@ namespace MasterPptHelper
         void Notify(int key,string code)
         {
             if(!Current(key))return;
-            if(code=="failed" || code=="stale") {
+            if(code=="outsideShow") {
+                Message(T("선택한 장이 PowerPoint 쇼 범위에 없습니다. 범위 안의 장을 선택하세요.",
+                    "Slide outside the PowerPoint show range. Select a slide in the show."));
+            } else if(code=="startFailed") {
+                Message(T("선택한 장에서 시작할 수 없습니다. PowerPoint 편집 창을 확인하세요.",
+                    "Cannot start from this slide. Check the PowerPoint editing window."));
+            } else if(code=="failed" || code=="stale") {
                 Message(code=="failed"?T("PowerPoint 명령을 완료하지 못했습니다. 현재 쇼를 확인하세요.","Command failed. Check the current show."):
-                    T("쇼 또는 슬라이드가 바뀌어 이동을 중단했습니다.","Show or slide changed. Command cancelled."));
+                    T("쇼 또는 슬라이드가 바뀌어 명령을 취소했습니다.","Show or slide changed. Command cancelled."));
             } else {status=code;UpdateStatus();}
         }
         void Message(string text)
@@ -326,9 +333,10 @@ namespace MasterPptHelper
             Txt("LiveText").Foreground=Color(live.Black?"#FFD28B":live.On?"#67EAB9":"#B3C4DA");
             string part=current==null?"":current.PartLabel(En,true);
             string detail=active==null?"":active.Display(En);
-            Txt("LiveDetail").Text=(part!=""?part+"   ":"")+detail;
+            Txt("LiveDetail").Text=!live.On && has ? T(m.FocusNumber+"번부터 시작","Start at slide "+m.FocusNumber) :
+                (part!=""?part+"   ":"")+detail;
             Txt("LiveDetail").ToolTip=Txt("LiveDetail").Text;
-            Visible("LiveDetail",live.On && Txt("LiveDetail").Text!="");
+            Visible("LiveDetail",Txt("LiveDetail").Text!="");
             Visible("Add",deck.Songs.Any(x=>x.Known));
             Btn("Add").IsEnabled=known;
             Visible("First",known && s.FirstLyric>0);

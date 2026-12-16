@@ -69,7 +69,9 @@ namespace MasterPptHelper
             var second=new Slide{Number=2,Id=502};
             var m=new OperatorModel(new Preferences());
             m.Reset(new Document{Key=3,Name="Test"});
+            Check(m.Make(ActionKind.Start)==null,"empty deck cannot start");
             m.Replace(new Deck(new[]{first,second}));
+            Check(m.Make(ActionKind.Start).Id==first.Id,"first slide by default without metadata");
             Check(!m.FocusSong.Known && m.Deck.Languages.Count==0 && !second.Blank && m.Caption(first)=="언어 정보 없음","no metadata or language map");
             Check(m.Deck.Search("outdoor").Single()==first && m.Caption(second)=="표시할 텍스트 없음","plain text and images");
             m.Confirm(new LiveState{Session=3,SlideId=501,Index=1,State=1});
@@ -97,7 +99,12 @@ namespace MasterPptHelper
             m.Reset(new Document{Key=1,Name="file",Path="file",Version="14.0"});
             m.Replace(d);
             Check(m.Choose(d.At(42))==null && m.FocusNumber==42,"preview only");
+            var start=m.Make(ActionKind.Start);
+            m.Step(1);
+            Check(start.ExpectedNumber==42 && start.Id==d.At(42).Id && m.Make(ActionKind.Start).Id==d.At(43).Id,
+                "start captures the selected slide at keypress");
             m.Confirm(new LiveState{SlideId=d.At(42).Id,Index=42,Session=3,State=1});
+            Check(m.Make(ActionKind.Start)==null,"cannot restart a live show");
             Check(m.Choose(d.At(43),true).ExpectedNumber==43 && m.Live.Index==42,"navigate by number without guessing current slide");
             m.Confirm(new LiveState{SlideId=d.At(42).Id,Index=42,Session=3,State=3});
             Check(m.Choose(d.At(50))==null && m.Step(1)==null && m.CueId==d.At(51).Id,"black preview and step");
@@ -133,6 +140,8 @@ namespace MasterPptHelper
             Check(v.Model.FocusNumber==3 && !v.Model.Live.On,"click a card while show is stopped");
             KeyPress(v,Key.NumPad4);KeyPress(v,Key.D2);KeyPress(v,Key.Enter);
             Check(v.Model.FocusNumber==42 && v.Model.Digits=="","number pad and regular enter");
+            var standby=(TextBlock)v.Window.FindName("LiveDetail");
+            Check(standby.Visibility==Visibility.Visible && standby.Text=="42번부터 시작","visible standby start number");
             KeyPress(v,Key.D7);KeyPress(v,Key.D5);KeyPress(v,Key.Back);KeyPress(v,Key.Escape);
             Check(v.Model.FocusNumber==42 && v.Model.Digits=="","cancel numeric input");
             var picker=(ComboBox)v.Window.FindName("Language");

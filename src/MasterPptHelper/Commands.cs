@@ -240,6 +240,10 @@ namespace MasterPptHelper
             if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control) {
                 search.Focus();search.SelectAll();e.Handled=true;return;
             }
+            if(e.Key==Key.F5 && Keyboard.Modifiers==ModifierKeys.None && !composing && !Model.Live.On) {
+                if(!e.IsRepeat)Dispatch(Model.Make(ActionKind.Start));
+                e.Handled=true;return;
+            }
             if(search.IsKeyboardFocusWithin) {
                 if(e.Key==Key.ImeProcessed || composing)return;
                 if(e.Key==Key.Enter) {RunSearch();e.Handled=true;}
@@ -265,8 +269,7 @@ namespace MasterPptHelper
                 Model.Digits="";UpdateStatus();
                 if(target!=null) {Choose(target,true);Scroll(target.Number);}
                 else Message(T("유효한 슬라이드 번호를 입력하세요.","Slide number out of range."));
-            } else if(k==Key.F5 && !Model.Live.On)Dispatch(Model.Make(ActionKind.Start));
-            else if(k==Key.B && Model.Live.On) {Model.Digits="";Dispatch(Model.Toggle());}
+            } else if(k==Key.B && Model.Live.On) {Model.Digits="";Dispatch(Model.Toggle());}
             else if(k==Key.Left || k==Key.Up) Step(-1);
             else if(k==Key.Right || k==Key.Down) Step(1);
             else return;

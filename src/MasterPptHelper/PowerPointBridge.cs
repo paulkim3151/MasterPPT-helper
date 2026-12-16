@@ -319,7 +319,7 @@ namespace MasterPptHelper
                 try { Execute(command); }
                 catch(Exception ex) {
                     System.Diagnostics.Debug.WriteLine(ex);
-                    Report("failed");nextDocs=DateTime.MinValue;
+                    Report(command.Kind==ActionKind.Start?"startFailed":"failed");nextDocs=DateTime.MinValue;
                 }
                 nextLive=DateTime.MinValue;
             });
@@ -350,13 +350,55 @@ namespace MasterPptHelper
             int key=selected;last=state;
             Send(()=>{if(Playback!=null)Playback(key,state);});
         }
+        bool InShowRange(Request c)
+        {
+            // PowerPoint can silently show the first slide of the range if the
+            // requested slide is outside it, even with SlideShowFromCurrent.
+            dynamic settings=doc.SlideShowSettings;
+            switch((int)settings.RangeType) {
+                case 1: return true; // ppShowAll
+                case 2: return c.ExpectedNumber>=(int)settings.StartingSlide && c.ExpectedNumber<=(int)settings.EndingSlide;
+                case 3: // ppShowNamedSlideShow
+                    dynamic custom=settings.NamedSlideShows[(string)settings.SlideShowName];
+                    foreach(var id in (Array)custom.SlideIDs) if(Convert.ToInt32(id)==c.Id)return true;
+                    return false;
+                default: return false;
+            }
+        }
+        void StartFromSelection(Request c)
+        {
+            int number=c.ExpectedNumber;
+            dynamic slides=doc.Slides;
+            if(number<1 || number>(int)slides.Count || (int)slides[number].SlideID!=c.Id) {
+                Report("stale");BeginOrder(true);return;
+            }
+            if(!InShowRange(c)) {Report("outsideShow");return;}
+            // Use PowerPoint's native start command without rewriting the show range
+            // or briefly presenting the configured first slide before jumping.
+            if((int)doc.Windows.Count==0) {Report("startFailed");return;}
+            dynamic window=doc.Windows[1];
+            window.Activate();
+            window.View.GotoSlide(number);
+            const string command="SlideShowFromCurrent";
+            dynamic bars=app.CommandBars;
+            if(!(bool)bars.GetEnabledMso(command)) {Report("startFailed");return;}
+
+            // ExecuteMso acts on the active window, and slide IDs repeat across files.
+            var latest=ReadShow();
+            if(latest.On) {PublishShow(latest);return;}
+            dynamic active=app.ActiveWindow;
+            if(active==null || !Same((object)active.Presentation,(object)doc)) {Report("stale");return;}
+            dynamic slide=active.View.Slide;
+            if((int)slide.SlideID!=c.Id || (int)slide.SlideIndex!=number || c.Expired) {Report("stale");return;}
+            bars.ExecuteMso(command);
+        }
         void Execute(Request c)
         {
             var now=ReadShow();
             PublishShow(now);
-            if(c.Session!=now.Session || (DateTime.UtcNow-c.Created).TotalMilliseconds>1100) {Report("stale");return;}
+            if(c.Session!=now.Session || c.Expired) {Report("stale");return;}
             if(c.Kind==ActionKind.Start) {
-                if(!now.On && (int)doc.Slides.Count>0)doc.SlideShowSettings.Run();
+                if(!now.On) StartFromSelection(c);
             } else if(now.On) {
                 dynamic view=show.View;
                 if(c.Kind==ActionKind.Stop) view.Exit();
@@ -366,7 +408,7 @@ namespace MasterPptHelper
                     dynamic slide=doc.Slides.FindBySlideID(c.Id);
                     int number=slide.SlideIndex;
                     if(c.ExpectedNumber!=0 && number!=c.ExpectedNumber) { Report("stale");BeginOrder(true);return; }
-                    if((int)doc.Slides[number].SlideID!=c.Id || (DateTime.UtcNow-c.Created).TotalMilliseconds>1100) {
+                    if((int)doc.Slides[number].SlideID!=c.Id || c.Expired) {
                         Report("stale");return;
                     }
                     if(resume && now.SlideId==c.Id && version>=16) view.State=1;

@@ -43,7 +43,8 @@
 
 ### Office 자동화
 
-- [PowerPoint 쇼 시작](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowsettings.run), [슬라이드 이동](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.gotoslide), [쇼 상태](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.state)를 사용한다. 예약 없이 블랙에서 돌아올 때 14.0·15.0은 같은 장으로 이동하고, 16.0 이상은 실행 상태를 요청한다. 모의 검사는 이 명령 선택을 확인했다. [여러 Office 제품이 16.0을 공유](https://learn.microsoft.com/microsoft-365-apps/deploy/install-different-office-visio-and-project-versions-on-the-same-computer)하므로 버전 문자열만으로 세부 동작까지 판정할 수 없다.
+- 위 시험 이후 F5와 쇼 시작 버튼은 [현재 슬라이드부터 실행](https://learn.microsoft.com/en-us/office/vba/api/office.commandbars.executemso)하는 `SlideShowFromCurrent` 명령으로 변경했다. PowerPoint 2010 창 모드에서 지정 범위 밖의 장을 요청하면 범위의 첫 장이 송출되는 사례를 확인해, Helper에서 범위를 먼저 확인한다.
+- 쇼 실행 중에는 [슬라이드 이동](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.gotoslide), [쇼 상태](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.slideshowview.state)를 사용한다. 예약 없이 블랙에서 돌아올 때 14.0·15.0은 같은 장으로 이동하고, 16.0 이상은 실행 상태를 요청한다. 모의 검사는 이 명령 선택을 확인했다. [여러 Office 제품이 16.0을 공유](https://learn.microsoft.com/microsoft-365-apps/deploy/install-different-office-visio-and-project-versions-on-the-same-computer)하므로 버전 문자열만으로 세부 동작까지 판정할 수 없다.
 - 이 PC에서는 두 비트 수의 등록 경로가 모두 Office16을 가리켰지만 실제 연결한 개체는 열린 Office14였다. Helper는 PowerPoint를 새로 실행하지 않는다. 등록이 늦어지는 경우 PowerPoint를 연 다음 Helper 창을 클릭하고 새로 고침한다. [Office 실행 개체 등록 동작](https://learn.microsoft.com/en-us/previous-versions/office/troubleshoot/office-developer/use-visual-c-automate-run-program-instance)을 참고한다.
 - 권한이 거부된 문서 한 개 때문에 정상 문서의 탐색까지 멈추는 상황을 재현했다. 이제 이름 또는 전체 경로를 읽을 수 없는 문서는 건너뛴다. PowerPoint 전체 접근이 제한되면 이 처리로 연결할 수 없다. 두 프로그램은 같은 Windows 사용자·세션에서 같은 일반 권한으로 실행하는 구성을 권장한다.
 - 보호된 보기, 별도 PowerPoint 프로세스, 조직 정책으로 자동화가 금지된 문서는 목록에 없을 수 있다. 네트워크 URL 형태의 문서는 가짜 개체에서 COM 텍스트 읽기 경로만 확인했다. 실제 OneDrive·SharePoint 동기화와 공동 편집은 미검증이다.

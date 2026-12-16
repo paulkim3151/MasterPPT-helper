@@ -56,9 +56,20 @@ namespace MasterPptHelper
                 Await(()=>m.Deck.At(42).Part=="" && m.Deck.At(42).Lyric(10)==marker,"missing part, lyrics retained");
                 copy.Slides[42].Tags.Add("PART","V1");
                 Await(()=>m.Deck.At(42).Part=="V1","recovered part");
+                KeyPress(v,Key.D5);KeyPress(v,Key.NumPad9);KeyPress(v,Key.Enter);
+                Check(m.FocusNumber==59 && !m.Live.On && copy.Windows[1].View.Slide.SlideIndex==42,
+                    "standby selection stays local to Helper until F5");
+                var standby=(TextBlock)v.Window.FindName("LiveDetail");
+                Check(standby.Visibility==Visibility.Visible && standby.Text.Contains("59"),"standby shows start number");
+                dynamic settings=copy.SlideShowSettings;
+                int range=settings.RangeType,from=settings.StartingSlide,to=settings.EndingSlide,saved=copy.Saved;
                 KeyPress(v,Key.F5);
-                Await(()=>m.Live.On && m.Live.Index==1,"start");
-                Check(copy.SlideShowWindow.View.Slide.SlideIndex==1,"right slide show");
+                Await(()=>m.Live.On && m.Live.Index>0,"start");
+                Check(m.Live.Index==59 && copy.SlideShowWindow.View.Slide.SlideID==m.Deck.At(59).Id,
+                    "first reported slide is Helper selection 59");
+                Check(settings.RangeType==range && settings.StartingSlide==from && settings.EndingSlide==to &&
+                    settings.ShowType==2 && copy.Saved==saved,"start preserves show settings and saved state");
+                KeyPress(v,Key.Left);Await(()=>m.Live.Index==58,"can go before the starting slide");
                 KeyPress(v,Key.NumPad4);KeyPress(v,Key.D2);KeyPress(v,Key.Enter);
                 Await(()=>m.Live.Index==42,"numbered jump");
                 KeyPress(v,Key.Right);Await(()=>m.Live.Index==43,"next");
