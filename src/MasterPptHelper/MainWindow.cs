@@ -96,8 +96,9 @@ namespace MasterPptHelper
             }
             docs.SelectionChanged+=delegate {if(!settingDocs) Select(docs.SelectedItem as Document);};
             language.SelectionChanged+=delegate {
-                if(rendering || language.SelectedIndex<0 || language.SelectedIndex>=Model.Deck.Languages.Count)return;
-                Model.Settings.Language=Model.Deck.Languages[language.SelectedIndex].Id;
+                var choice=language.SelectedItem as LanguageOption;
+                if(rendering || choice==null)return;
+                Model.Settings.Language=choice.Id;
                 BuildRows();UpdateParts();Scroll();SaveSettings();
             };
             docs.DropDownClosed+=delegate {FocusBoard();};
@@ -263,8 +264,8 @@ namespace MasterPptHelper
         void Render()
         {
             rendering=true;
-            language.ItemsSource=Model.Deck.Languages.Select(l=>l.Label(En)).ToList();
-            language.SelectedIndex=Model.Deck.Languages.FindIndex(l=>l.Id==Model.Language);
+            language.ItemsSource=LanguageOption.Build(Model.Deck.Languages,En);
+            language.SelectedValue=Model.Language;
             Visible("Language",language.Items.Count>0);
             rendering=false;BuildRows();UpdateNavigation();UpdateStatus();
             Scroll();

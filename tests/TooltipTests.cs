@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
@@ -38,6 +39,56 @@ namespace MasterPptHelper
             if(group!=null)foreach(var child in group.Children)foreach(var run in Glyphs(child))yield return run;
         }
 
+        static void CheckLanguageMenu(ComboBox picker,bool english)
+        {
+            var menu=picker.Items.Cast<LanguageOption>().ToArray();
+            var comparer=StringComparer.Create(CultureInfo.GetCultureInfo(english?"en-US":"ko-KR"),true);
+            var labels=menu.Skip(2).Select(item=>item.Label);
+            Check(menu.Length==53 && menu[0].Id==10 && menu[1].Id==11 &&
+                menu[2].Divider && menu.Count(o=>o.Divider)==1 && labels.SequenceEqual(labels.OrderBy(t=>t,comparer)) &&
+                menu.All(o=>o.Label==Slot.All.Single(s=>s.Id==o.Id).Label(english)),
+                "Korean and English pinned above one divider, sorted "+(english?"en-US":"ko-KR"));
+        }
+
+        static void FullLanguageSample(string path)
+        {
+            var pages=PptxReader.Read(path);
+            var deck=new Deck(pages);
+            Check(deck.Languages.Select(l=>l.Id).SequenceEqual(Enumerable.Range(10,53)) &&
+                pages.Count==686 && pages[0].Lyrics.Count==52 && pages.Skip(1).All(s=>s.Lyrics.Count==53) &&
+                pages.Sum(s=>s.Lyrics.Values.Count(t=>t!=""))==26064,"53-slot sample, including first slide without Garo");
+            Check(deck.Search("शक्ति").Count()==27 && deck.At(40).Lyric(36).Contains("शक्ति"),"Nepali index and placeholder");
+            var v=new MainWindow(new Preferences{Language=36},false);
+            try {
+                var probe=new PresentationProbe(System.IO.Path.GetFullPath(path),pages.Count,true);
+                probe.Advance(new {Tags=new OneBased()});
+                Check(probe.Match!=MasterMatch.None,"53-language sample recognized without filename hint");
+                v.ShowDocuments(new List<Document>{new Document{Key=1,Name="test.pptx",Path=path,Match=probe.Match}});
+                v.LoadPages(1,pages);
+                var picker=(ComboBox)v.Window.FindName("Language");
+                var board=(ListBox)v.Window.FindName("Board");
+                v.ShowPlayback(1,OnAir(deck,40));
+                Render(v,"sample-nepali",1300,800);
+                CheckLanguageMenu(picker,false);
+                Check(picker.Text=="네팔어" && v.Model.Language==36,"saved language selected by ID");
+                foreach(var option in picker.Items.Cast<LanguageOption>()) {
+                    picker.SelectedItem=option;
+                    Pump(30);board.UpdateLayout();
+                    var card=Descendants<Button>(board).Single(b=>b.Tag is Card && ((Card)b.Tag).Number==40);
+                    var text=deck.At(40).Lyric(option.Id);
+                    var expected=text==""?"해당 언어 가사 없음":text;
+                    var body=Descendants<TextBlock>(card).Single(t=>t.Name=="lyric");
+                    Check(v.Model.Language==option.Id && body.Text==expected && TipLines(card)[1].Text==expected &&
+                        v.Model.Live.Index==40,"sample menu to card and tooltip "+option.Label);
+                }
+                picker.SelectedValue=17;Click(v,"UiLang");Pump(100);
+                CheckLanguageMenu(picker,true);
+                Check(picker.Text=="Hebrew" && v.Model.Language==17 && v.Model.Live.Index==40,
+                    "menu reorder preserves selected lyric and live slide");
+                Render(v,"sample-hebrew",1300,800);
+            } finally {v.Window.Close();}
+        }
+
         static void FontTests()
         {
             foreach(var weight in new[]{FontWeights.Normal,FontWeights.SemiBold,FontWeights.Bold}) {
@@ -55,6 +106,10 @@ namespace MasterPptHelper
             try {
                 var slide=SampleSlide(1);
                 slide.Lyrics[20]="ယေရှု";slide.Lyrics[21]="یسوع";slide.Lyrics[22]="ພຣະ";
+                slide.Lyrics[17]="שלום";slide.Lyrics[24]="درود";slide.Lyrics[42]="سلام";
+                slide.Lyrics[36]="शक्ति";slide.Lyrics[61]="क्योंकि";
+                slide.Lyrics[57]="മലയാളം";slide.Lyrics[62]="Garo";
+                foreach(var slot in Slot.All)if(!slide.Lyrics.ContainsKey(slot.Id))slide.Lyrics[slot.Id]=slot.English;
                 slide.SearchText=string.Join("\n",slide.Lyrics.Values);
                 v.ShowDocuments(new List<Document>{new Document{Key=1,Name="MasterPPT.pptx",Path="sample"}});
                 v.LoadPages(1,new List<Slide>{slide});
@@ -62,8 +117,14 @@ namespace MasterPptHelper
                 var picker=(ComboBox)v.Window.FindName("Language");
                 var part=(ToolTip)((Button)((WrapPanel)v.Window.FindName("Parts")).Children[0]).ToolTip;
                 Render(v,"language-fonts",1100,700);
+                CheckLanguageMenu(picker,false);
+                Check(Slot.All.Where(s=>LyricFont.For(s.Id).Direction==FlowDirection.RightToLeft)
+                    .Select(s=>s.Id).SequenceEqual(new[]{17,21,23,24,42}),"only Hebrew, Urdu, Arabic, Farsi and Dari are RTL");
+                Check(Slot.FromPrompt("Hebrew Transliteration\n히브리 독음").Id==55 && Slot.FromPrompt("Hebrew").Id==17 &&
+                    Slot.FromPrompt("Hindi(Roman)").Id==27 && Slot.FromPrompt("Hindi(Devanagari)").Id==61 &&
+                    Slot.FromPrompt("Nepalis\n네팔어").Id==36,"distinct script variants and template aliases");
                 foreach(var slot in v.Model.Deck.Languages) {
-                    picker.SelectedIndex=v.Model.Deck.Languages.IndexOf(slot);
+                    picker.SelectedValue=slot.Id;
                     Pump(60);board.UpdateLayout();
                     var card=Descendants<Button>(board).Single(b=>b.Tag is Card);
                     var caption=Descendants<TextBlock>(card).Single(t=>t.Name=="lyric");
@@ -75,6 +136,9 @@ namespace MasterPptHelper
                         part.FlowDirection==expected.Direction && tip.Text==slide.Lyric(slot.Id) && (string)part.Content==tip.Text,
                         slot.English+" card, card tooltip and reused part tooltip agree");
                 }
+                picker.SelectedValue=23;Click(v,"UiLang");Pump(60);
+                CheckLanguageMenu(picker,true);
+                Check(v.Model.Language==23 && picker.Text=="Arabic","switching UI language preserves Arabic");
                 ((TextBox)v.Window.FindName("Search")).Text="ယေရှု";Click(v,"SearchGo");Pump(80);
                 var result=Descendants<StackPanel>((ListBox)v.Window.FindName("Nav")).Single(p=>p.ToolTip is ToolTip);
                 var match=TipLines(result)[1];
@@ -107,8 +171,8 @@ namespace MasterPptHelper
                 picker.SelectedIndex=1;
                 Check(synced(),"part tooltips match English immediately after language change");
                 foreach(var slot in m.Deck.Languages) {
-                    picker.SelectedIndex=m.Deck.Languages.IndexOf(slot);
-                    if(!synced())throw new Exception("Part tooltip mismatch for "+slot.English);
+                    picker.SelectedValue=slot.Id;
+                    if(m.Language!=slot.Id || !synced())throw new Exception("Part tooltip mismatch for "+slot.English);
                 }
                 Check(m.Deck.Languages.Count==18,"all 18 lyric languages including empty translations");
 

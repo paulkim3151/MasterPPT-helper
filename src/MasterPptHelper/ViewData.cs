@@ -1,9 +1,29 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
 
 namespace MasterPptHelper
 {
+    internal sealed class LanguageOption
+    {
+        public int Id {get;private set;}
+        public string Label {get;private set;}
+        public bool Divider {get;private set;}
+
+        public static List<LanguageOption> Build(IEnumerable<Slot> languages,bool english)
+        {
+            var comparer=StringComparer.Create(CultureInfo.GetCultureInfo(english?"en-US":"ko-KR"),true);
+            var options=languages.OrderBy(s=>s.Id==10?0:s.Id==11?1:2)
+                .ThenBy(s=>s.Label(english),comparer)
+                .Select(s=>new LanguageOption{Id=s.Id,Label=s.Label(english)}).ToList();
+            int first=options.FindIndex(o=>o.Id!=10 && o.Id!=11);
+            if(first>0)options[first].Divider=true;
+            return options;
+        }
+    }
+
     internal sealed class NavItem : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler PropertyChanged;

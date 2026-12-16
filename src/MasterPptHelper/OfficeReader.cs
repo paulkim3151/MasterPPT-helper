@@ -39,27 +39,34 @@ namespace MasterPptHelper
             return sections.TryGetValue(n,out result) ? result : new Section();
         }
 
+        static readonly int[] legacySlots={10,11,12,13,14,18,19,21,22,23,31,32,33,41,44,47,53,55};
+
         // Only use layout order for a new, unsaved slide if the entire layout and
         // its body placeholders match the known MasterPPT template.
         Dictionary<int,int> LayoutOrder(dynamic slide,int count)
         {
-            // The original 18-language layout omits Burmese. Both have one non-lyric shape.
-            if(count!=Slot.All.Length && count!=Slot.All.Length+1) return null;
+            int languages=count-1; // One non-lyric shape in each supported template.
+            if(languages!=legacySlots.Length && languages!=legacySlots.Length+1 && languages!=Slot.All.Length)return null;
+            if((int)slide.Shapes.Placeholders.Count!=count)return null;
             dynamic layout=slide.CustomLayout;
             string key=(string)layout.Name+"|"+layout.Index+"|"+count;
             Dictionary<int,int> result;
             if(layoutOrders.TryGetValue(key,out result)) return result;
             result=new Dictionary<int,int>();
             dynamic shapes=layout.Shapes;
-            if((int)shapes.Count==count) {
-                for(int i=1;i<=count;i++) {
-                    string prompt=(string)shapes[i].TextFrame.TextRange.Text;
-                    var slot=Slot.All.FirstOrDefault(s=>Slot.Matches(s.Id,prompt));
-                    if(slot!=null) result[i]=slot.Id;
-                }
+            // Layout-only text boxes can appear between the last few language placeholders.
+            int position=0,total=shapes.Count;
+            for(int i=1;i<=total;i++) {
+                dynamic shape=shapes[i];
+                if((int)shape.Type!=14)continue;
+                position++;
+                if((int)shape.PlaceholderFormat.Type!=2)continue;
+                var slot=Slot.FromPrompt((string)shape.TextFrame.TextRange.Text);
+                if(slot!=null) result[position]=slot.Id;
             }
-            if(result.Count!=count-1 || Slot.All.Any(s=>s.Id!=Slot.Burmese && !result.ContainsValue(s.Id)) ||
-                (count==Slot.All.Length+1 && !result.ContainsValue(Slot.Burmese))) result=null;
+            var ids=new HashSet<int>(result.Values);
+            if(position!=count || result.Count!=languages || ids.Count!=languages || !ids.IsSupersetOf(legacySlots) ||
+                (languages>legacySlots.Length && !ids.Contains(Slot.Burmese))) result=null;
             layoutOrders[key]=result;
             return result;
         }

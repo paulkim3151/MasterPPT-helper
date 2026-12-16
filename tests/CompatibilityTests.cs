@@ -20,6 +20,7 @@ namespace MasterPptHelper
             readonly object[] data;
             public OneBased(params object[] data) { this.data=data; }
             public int Count { get {return data.Length;} }
+            public OneBased Placeholders {get {return new OneBased(data.Cast<dynamic>().Where(s=>s.Type==14).ToArray());}}
             public object this[int index] {get {return data[index-1];}}
             public object FindBySlideID(int id) {return data.Cast<dynamic>().Single(s=>s.SlideID==id);}
         }
@@ -92,17 +93,24 @@ namespace MasterPptHelper
             s.Tags["PART"]="C1";s.Tags["PART_PAGE"]="1";s.Tags["PART_TOTAL"]="1";s.Tags["OCCURRENCE"]=i.ToString();
             return s;
         }
-        static bool ReadLanguageLayout(bool burmese)
+        static bool ReadLanguageLayout(int count)
         {
-            var names=Slot.All.Where(s=>burmese || s.Id!=20).Select(s=>s.English).Concat(new[]{"Title"}).ToArray();
-            var prompts=names.Select(n=>(object)new {TextFrame=new {TextRange=new {Text=n}}}).ToArray();
+            int[] legacy={10,11,12,13,14,18,19,21,22,23,31,32,33,41,44,53,55,47};
+            var slots=count==53?Slot.All:legacy.Select(id=>Slot.All.Single(s=>s.Id==id))
+                .Concat(Slot.All.Where(s=>s.Id==20 && count==19)).ToArray();
+            var names=slots.Select(s=>s.English).Concat(new[]{"Title"}).ToArray();
+            var prompts=names.Select(n=>(object)new {Type=14,PlaceholderFormat=new {Type=n=="Title"?3:2},
+                TextFrame=new {TextRange=new {Text=n}}}).ToList();
+            if(count==53) {
+                prompts.Insert(50,new {Type=17});
+                prompts.Insert(51,new {Type=17});
+            }
             var shapes=names.Select((n,i)=>(object)new {Id=100+i,Type=14,PlaceholderFormat=new {Type=2},
-                HasTable=0,HasTextFrame=-1,TextFrame=new {TextRange=new {Text=n=="Burmese"?"ယေရှု":"O\u031b"}}}).ToArray();
+                HasTable=0,HasTextFrame=-1,TextFrame=new {TextRange=new {Text=n=="Vietnamese"?"O\u031b":n}}}).ToArray();
             var page=new {Tags=new OneBased(),Shapes=new OneBased(shapes),
-                CustomLayout=new {Name="Master",Index=1,Shapes=new OneBased(prompts)}};
+                CustomLayout=new {Name="Master",Index=1,Shapes=new OneBased(prompts.ToArray())}};
             var slide=new OfficeReader().Read(page,1,1,null);
-            return slide.Lyrics.Count==(burmese?19:18) && slide.Lyric(18)=="Ơ" &&
-                slide.Lyric(20)==(burmese?"ယေရှု":"") && slide.Lyric(21)=="Ơ";
+            return slide.Lyrics.Count==count && slots.All(s=>slide.Lyric(s.Id)==(s.Id==18?"Ơ":s.English));
         }
         static bool InFrame(Grid root,FrameworkElement e)
         {
@@ -170,7 +178,7 @@ namespace MasterPptHelper
         }
         static void Compatibility()
         {
-            Edge("Office layout with and without Burmese, NFC",()=>ReadLanguageLayout(false) && ReadLanguageLayout(true));
+            Edge("Office layouts with 18, 19 and 53 languages, NFC",()=>new[]{18,19,53}.All(ReadLanguageLayout));
             var current=Thread.CurrentThread.CurrentCulture;
             var ui=Thread.CurrentThread.CurrentUICulture;
             try {

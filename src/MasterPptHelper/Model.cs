@@ -35,33 +35,92 @@ namespace MasterPptHelper
     internal sealed class Slot
     {
         public const int Burmese=20;
-        public int Id;
-        public string English, Korean;
+        public readonly int Id;
+        public readonly string English, Korean;
+        readonly string[] prompts;
         public string Label(bool en) { return en ? English : Korean; }
-        public bool Rtl { get { return Id == 21 || Id == 23; } }
+        public bool Rtl { get { return Id==17 || Id==21 || Id==23 || Id==24 || Id==42; } }
 
-        private Slot(int id, string ko, string en) { Id=id; Korean=ko; English=en; }
+        private Slot(int id,string ko,string en,params string[] aliases)
+        {
+            Id=id; Korean=ko; English=en;
+            prompts=new[]{ko,en}.Concat(aliases).Select(Compact).ToArray();
+        }
         public static readonly Slot[] All = {
-            new Slot(10,"한국어","Korean"), new Slot(11,"영어","English"),
-            new Slot(12,"중국어 간체","Chinese (Simplified)"), new Slot(13,"중국어 번체","Chinese (Traditional)"),
-            new Slot(14,"러시아어","Russian"), new Slot(18,"베트남어","Vietnamese"),
-            new Slot(19,"일본어","Japanese"), new Slot(Burmese,"미얀마어","Burmese"),
-            new Slot(21,"우르두어","Urdu"),
-            new Slot(22,"라오어","Lao"), new Slot(23,"아랍어","Arabic"),
-            new Slot(31,"인도네시아어","Indonesian"), new Slot(32,"우즈베크어 (라틴)","Uzbek (Latin)"),
-            new Slot(33,"우즈베크어 (키릴)","Uzbek (Cyrillic)"), new Slot(41,"카자흐어","Kazakh"),
-            new Slot(44,"포르투갈어","Portuguese"), new Slot(47,"벵골어","Bengali"),
-            new Slot(53,"카시어","Khasi"), new Slot(55,"히브리 독음","Hebrew Transliteration")
+            new Slot(10,"한국어","Korean"),
+            new Slot(11,"영어","English"),
+            new Slot(12,"중국어 간체","Chinese (Simplified)"),
+            new Slot(13,"중국어 번체","Chinese (Traditional)"),
+            new Slot(14,"러시아어","Russian"),
+            new Slot(15,"몽골어","Mongolian"),
+            new Slot(16,"터키어","Turkish"),
+            new Slot(17,"히브리어","Hebrew"),
+            new Slot(18,"베트남어","Vietnamese"),
+            new Slot(19,"일본어","Japanese"),
+            new Slot(Burmese,"미얀마어","Burmese","Myanmar","버마어","Bur"),
+            new Slot(21,"우르두어","Urdu","우르드어"),
+            new Slot(22,"라오어","Lao","라오스어"),
+            new Slot(23,"아랍어","Arabic"),
+            new Slot(24,"페르시아어","Farsi","Persian"),
+            new Slot(25,"조지아어","Georgian"),
+            new Slot(26,"키르기스어","Kyrgyz","키르기즈어"),
+            new Slot(27,"힌디어 (로마자)","Hindi (Roman)"),
+            new Slot(28,"스페인어","Spanish"),
+            new Slot(29,"독일어","German"),
+            new Slot(30,"프랑스어","French"),
+            new Slot(31,"인도네시아어","Indonesian"),
+            new Slot(32,"우즈베크어 (라틴)","Uzbek (Latin)"),
+            new Slot(33,"우즈베크어 (키릴)","Uzbek (Cyrillic)"),
+            new Slot(34,"아제르바이잔어","Azerbaijani","아제리어"),
+            new Slot(35,"타지크어","Tajik","Tajiki","타직어"),
+            new Slot(36,"네팔어","Nepali","Nepalis"),
+            new Slot(37,"크메르어","Khmer","캄보디아어"),
+            new Slot(38,"태국어","Thai","타이어"),
+            new Slot(39,"암하라어","Amharic"),
+            new Slot(40,"헝가리어","Hungarian"),
+            new Slot(41,"카자흐어","Kazakh","카작어"),
+            new Slot(42,"다리어","Dari"),
+            new Slot(43,"불가리아어","Bulgarian"),
+            new Slot(44,"포르투갈어","Portuguese"),
+            new Slot(45,"텔루구어","Telugu"),
+            new Slot(46,"조미어","Zomi"),
+            new Slot(47,"벵골어","Bengali"),
+            new Slot(48,"타갈로그어","Tagalog","따갈로그어"),
+            new Slot(49,"루마니아어","Romanian"),
+            new Slot(50,"미조어","Mizo"),
+            new Slot(51,"스와힐리어","Swahili"),
+            new Slot(52,"우크라이나어","Ukrainian"),
+            new Slot(53,"카시어","Khasi"),
+            new Slot(54,"이탈리아어","Italian"),
+            new Slot(55,"히브리 독음","Hebrew Transliteration"),
+            new Slot(56,"카빌어","Kabyle"),
+            new Slot(57,"말라얄람어","Malayalam"),
+            new Slot(58,"오로모어","Oromo"),
+            new Slot(59,"밤바라어","Bambara"),
+            new Slot(60,"아르메니아어","Armenian"),
+            new Slot(61,"힌디어 (데바나가리)","Hindi (Devanagari)","힌디어(힌디문자)"),
+            new Slot(62,"가로어","Garo")
         };
 
-        public static bool Matches(int idx, string prompt)
+        // Normalize layout prompts once. The longest label wins, e.g. Hebrew Transliteration vs Hebrew.
+        static string Compact(string text) { return Words.Clean(text).Replace(" (","("); }
+        static readonly KeyValuePair<string,Slot>[] promptIndex=All
+            .SelectMany(s=>s.prompts.Select(name=>new KeyValuePair<string,Slot>(name,s)))
+            .OrderByDescending(p=>p.Key.Length).ToArray();
+        public static Slot FromPrompt(string prompt)
         {
-            string text = Words.Clean(prompt);
-            if(idx==Burmese && (text.StartsWith("Myanmar",StringComparison.OrdinalIgnoreCase) ||
-                text.StartsWith("버마어",StringComparison.OrdinalIgnoreCase) || text.Equals("Bur",StringComparison.OrdinalIgnoreCase)))return true;
-            var slot = All.FirstOrDefault(s => s.Id == idx);
-            return slot != null && (text.StartsWith(slot.English, StringComparison.OrdinalIgnoreCase)
-                || text.StartsWith(slot.Korean, StringComparison.OrdinalIgnoreCase));
+            string text=Compact(prompt);
+            foreach(var p in promptIndex) {
+                if(!text.StartsWith(p.Key,StringComparison.OrdinalIgnoreCase))continue;
+                if(text.Length==p.Key.Length || char.IsWhiteSpace(text[p.Key.Length]) || text[p.Key.Length]=='(')
+                    return p.Value;
+            }
+            return null;
+        }
+        public static bool Matches(int idx,string prompt)
+        {
+            var slot=FromPrompt(prompt);
+            return slot!=null && slot.Id==idx;
         }
     }
 

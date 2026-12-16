@@ -34,10 +34,12 @@
   </Style>
   <Style TargetType="ComboBoxItem">
    <Setter Property="Foreground" Value="#EEF4FC"/>
+   <Setter Property="BorderThickness" Value="0"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="ComboBoxItem">
-      <Border x:Name="item" Background="#1E2939" Padding="12,9"><ContentPresenter/></Border>
+      <Border x:Name="item" Background="#1E2939" Padding="12,9" BorderBrush="#52637B"
+              BorderThickness="{TemplateBinding BorderThickness}"><ContentPresenter/></Border>
       <ControlTemplate.Triggers>
        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="item" Property="Background" Value="#344961"/></Trigger>
        <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="#63EDBD"/></Trigger>
@@ -150,7 +152,7 @@
     <StackPanel Grid.Column="1">
      <StackPanel.ToolTip><ToolTip Style="{StaticResource LyricTip}"/></StackPanel.ToolTip>
      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="14"/>
-     <TextBlock Text="{Binding Description}" FontFamily="{Binding Typeface.Family}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" Foreground="{StaticResource Dim}" FontSize="12"/>
+     <TextBlock Text="{Binding Description}" FontFamily="{Binding Typeface.Family}" FlowDirection="{Binding Typeface.Direction}" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" Foreground="{StaticResource Dim}" FontSize="12"/>
     </StackPanel>
    </Grid>
   </DataTemplate>
@@ -328,8 +330,18 @@
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
       <TextBlock x:Name="LanguageLabel" Foreground="#C2CEDC" FontWeight="SemiBold" FontSize="13"
                  Margin="0,0,5,0" VerticalAlignment="Center" Visibility="{Binding Visibility,ElementName=Language}"/>
-      <ComboBox x:Name="Language" Margin="4,0,9,0"
-                AutomationProperties.LabeledBy="{Binding ElementName=LanguageLabel}"/>
+      <ComboBox x:Name="Language" Margin="4,0,9,0" DisplayMemberPath="Label" SelectedValuePath="Id"
+                TextSearch.TextPath="Label" AutomationProperties.LabeledBy="{Binding ElementName=LanguageLabel}">
+       <ComboBox.ItemContainerStyle>
+        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+         <Style.Triggers>
+          <DataTrigger Binding="{Binding Divider}" Value="True">
+           <Setter Property="BorderThickness" Value="0,1,0,0"/>
+          </DataTrigger>
+         </Style.Triggers>
+        </Style>
+       </ComboBox.ItemContainerStyle>
+      </ComboBox>
       <Border Width="1" Height="21" Background="#334155" Margin="4,0,13,0" VerticalAlignment="Center"
               Visibility="{Binding Visibility,ElementName=Language}"/>
       <Button x:Name="ZoomOut" Width="34" Height="35" Padding="0" FontSize="18" Content="−"/>

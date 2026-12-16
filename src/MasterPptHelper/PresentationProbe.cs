@@ -66,7 +66,7 @@ namespace MasterPptHelper
                 dynamic shape=shapes[i];
                 if((int)shape.Type!=14 || (int)shape.PlaceholderFormat.Type!=2)continue;
                 string text=shape.TextFrame.TextRange.Text;
-                var slot=Slot.All.FirstOrDefault(s=>Slot.Matches(s.Id,text));
+                var slot=Slot.FromPrompt(text);
                 if(slot!=null && seen.Add(slot.Id) && seen.Count>=2)return true;
             }
             layouts.Add((object)layout);
