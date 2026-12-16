@@ -32,6 +32,7 @@ namespace MasterPptHelper
         bool rendering,listing,wasConnected,settingDocs,composing,saving;
         int tab,setIndex=-1,columns=5;
         string status="ready",toastText="";
+        bool numberWarning;
         bool En {get {return Model.Settings.English;}}
         string T(string ko,string en) {return Model.T(ko,en);}
         TControl Get<TControl>(string name) where TControl:class {return (TControl)Window.FindName(name);}
@@ -65,7 +66,7 @@ namespace MasterPptHelper
             resize=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(90)};
             resize.Tick+=delegate {resize.Stop();BuildRows();Scroll();};
             toast=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
-            toast.Tick+=delegate {toast.Stop();toastText="";Footer();};
+            toast.Tick+=delegate {ClearMessage();Footer();};
             Get<Grid>("Root").SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
                 double width=args.NewSize.Width;
                 bool compact=args.NewSize.Height<520;
@@ -165,7 +166,7 @@ namespace MasterPptHelper
             scrollPaused=false;
             status=target==null?"offline":"loading";
             docs.ToolTip=target==null?"":target.Path;
-            search.Clear();setIndex=-1;toastText="";
+            search.Clear();setIndex=-1;ClearMessage();
             Render();
             if(bridge!=null)bridge.Select(target==null?0:target.Key);
         }
@@ -203,7 +204,7 @@ namespace MasterPptHelper
         internal void ShowPlayback(int key,LiveState state)
         {
             if(!Current(key))return;
-            if(state.On && !Model.Live.On) {toast.Stop();toastText="";}
+            if(state.On && !Model.Live.On)ClearMessage();
             if(state.Session!=Model.Live.Session)scrollPaused=false;
             Model.Confirm(state);
             if(Model.Follow && tab==1 && Model.FocusSong!=null && Model.Settings.Setlist.Count>0) {
@@ -229,9 +230,14 @@ namespace MasterPptHelper
                     T("쇼 또는 슬라이드가 바뀌어 명령을 취소했습니다.","Show or slide changed. Command cancelled."));
             } else {status=code;UpdateStatus();}
         }
-        void Message(string text)
+        void ClearMessage()
         {
-            toastText=text;toast.Stop();toast.Start();Footer();
+            toast.Stop();toastText="";numberWarning=false;
+        }
+        void Message(string text,bool invalidNumber=false)
+        {
+            toast.Stop();toastText=text;numberWarning=invalidNumber;
+            toast.Start();Footer();
         }
         void Footer()
         {
@@ -382,6 +388,7 @@ namespace MasterPptHelper
             Txt("CueText").Text=m.Digits!=""?m.Digits+T("     Enter로 이동","     Enter to go"):
                 cue!=null?T("대기  ","Cue  ")+cue.Number+T("    B로 송출","    B to show"):"";
             int typed=Words.Number(m.Digits);
+            if(numberWarning && deck.At(typed)!=null)ClearMessage();
             foreach(var row in rows) foreach(var card in row.Cards)card.SetState(m,typed);
             Footer();
         }

@@ -39,7 +39,7 @@ namespace MasterPptHelper
                 SaveSettings();
             };
             Click("Refresh",Refresh);Click("Retry",Refresh);
-            Click("UiLang",delegate {Model.Settings.English=!En;toastText=""; Localize();Render();SaveSettings();});
+            Click("UiLang",delegate {Model.Settings.English=!En;ClearMessage();Localize();Render();SaveSettings();});
             Click("StartStop",delegate {Dispatch(Model.Make(Model.Live.On?ActionKind.Stop:ActionKind.Start));});
             Click("Prev",()=>Step(-1));Click("Next",()=>Step(1));Click("Black",()=>Dispatch(Model.Toggle()));
             Click("CancelCue",delegate {Model.Digits="";Model.ClearCue();UpdateStatus();});
@@ -289,7 +289,7 @@ namespace MasterPptHelper
                 var target=Model.Deck.At(Words.Number(Model.Digits));
                 Model.Digits="";UpdateStatus();
                 if(target!=null)Choose(target,true);
-                else Message(T("유효한 슬라이드 번호를 입력하세요.","Slide number out of range."));
+                else Message(T("유효한 슬라이드 번호를 입력하세요.","Slide number out of range."),invalidNumber:true);
             } else if(k==Key.B && Model.Live.On) {Model.Digits="";Dispatch(Model.Toggle());}
             else if(k==Key.Left || k==Key.Up) Step(-1);
             else if(k==Key.Right || k==Key.Down) Step(1);
