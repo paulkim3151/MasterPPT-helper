@@ -7,12 +7,27 @@ Windows용 PowerPoint 운영 도구입니다. PowerPoint가 슬라이드 쇼를 
 Windows 10·11, .NET Framework 4.8 이상, Windows 데스크톱용 PowerPoint가 필요합니다. [빌드](#개발-및-테스트) 후 `.codex-work\release\MasterPPT.Helper.exe` 하나를 복사해 실행합니다. 설치나 Office 추가 기능 등록은 필요 없습니다.
 
 1. PowerPoint에서 송출할 파일을 엽니다. 발표자 보기와 송출 모니터는 PowerPoint에서 설정합니다.
-2. Helper를 실행합니다. 첫 연결에서 문서가 하나면 자동으로 선택합니다. 여러 개라면 상단 목록에서 고릅니다. 이름 위에 마우스를 올리면 경로를 확인할 수 있습니다.
+2. Helper를 실행합니다. 첫 연결에서는 아래 기준으로 문서를 자동 선택합니다. 직접 선택하려면 상단 목록을 엽니다. 이름 위에 마우스를 올리면 경로를 확인할 수 있습니다.
 3. 곡 목록이나 검색 결과에서 원하는 가사를 찾습니다. 메뉴는 한국어와 영어를 지원합니다. 메뉴 언어와 카드에 표시하는 가사 언어는 독립적입니다.
 4. **쇼 시작** 또는 F5로 PowerPoint의 기존 설정에 따라 쇼를 시작합니다. 쇼가 꺼져 있을 때 선택한 카드는 미리보기입니다. F5 시작 장은 PowerPoint 설정을 따릅니다.
 5. 쇼가 실행 중이면 가사 카드나 파트 버튼을 누르는 즉시 이동합니다. 현재 송출 장은 녹색으로, 이동 대기는 노란색으로 표시합니다. 곡 목록·셋리스트·검색 결과를 고르면 송출 화면을 유지하면서 해당 위치만 찾아갑니다.
 
 기본 글꼴은 Pretendard입니다. 글꼴 파일은 EXE에 포함하지 않습니다. 설치되지 않은 PC는 Segoe UI와 맑은 고딕 등 시스템 대체 글꼴을 사용합니다. PowerPoint의 서식은 바뀌지 않습니다.
+
+## 첫 문서 자동 선택
+
+MasterPPT 태그, 언어별 가사 자리표시자, 파일명 중 하나로 식별되는 문서만 후보가 됩니다. **일반 PPT는 한 개만 열려 있거나 쇼가 실행 중이어도 직접 선택해야 합니다.** 후보가 없으면 운영 화면에 안내가 나타납니다.
+
+| 순위 | 기준 |
+|---|---|
+| 1 | 후보 중 현재 슬라이드 쇼를 실행하는 문서 |
+| 2 | `WSONG_VERSION=1` 태그 또는 버전 표시 없이 `SONG_ID`가 있는 문서 |
+| 3 | 한 슬라이드에서 MasterPPT의 서로 다른 언어별 가사 자리표시자가 두 개 이상 확인되는 문서 |
+| 4 | 파일명에 대소문자 구분 없이 `MasterPPT`가 포함된 문서 |
+
+가장 높은 순위에 두 개 이상이 있으면 직접 선택을 기다립니다. 이때 낮은 순위 기준으로 동점을 깨지 않습니다. 아직 연결하지 않았다면 문서 목록과 실행 중인 쇼의 변화에 따라 다시 판단합니다. 저장 전 태그나 레이아웃을 바꿨다면 상단 새로 고침으로 재검사할 수 있습니다.
+
+자동 또는 수동으로 한 번 연결한 뒤에는 다른 쇼가 시작되거나 선택한 파일이 닫혀도 대상을 자동으로 바꾸지 않습니다. 쇼를 시작하는 동작은 문서 선택과 별개입니다.
 
 ## 단축키
 
@@ -65,6 +80,7 @@ $tagged = 'C:\src\excel2ppt\.codex-work\MasterPPT-48songs-Tags.pptx'
 $legacy = '.\★Wsongs_SMC+HSC_MasterPPT_261205.pptx'
 .\.codex-work\build\HelperTests.exe $tagged $legacy
 .\.codex-work\build\HelperTests.exe --edges $tagged $legacy
+.\.codex-work\build\HelperTests.exe --selection $tagged $legacy
 ~~~
 
 `--edges`는 매번 별도 사본을 만들어 일부 태그, 연결 정보, 자리표시자, 슬라이드 순서 등을 바꿉니다. 손상된 파일은 PowerPoint에서 열지 않습니다. 파일 판독, 번호 입력, 블랙 예약, 셋리스트와 검색에 대한 30개 검사를 실행합니다.
@@ -82,6 +98,7 @@ finally { [System.IO.File]::Delete($fixture) }
 
 ~~~powershell
 .\.codex-work\build\HelperTests.exe --office-edges $tagged $legacy
+.\.codex-work\build\HelperTests.exe --office-selection $tagged $legacy
 ~~~
 
 [앱 소스](src/MasterPptHelper/) · [시험 코드](tests/) · [설계서](docs/MasterPPT-Helper.md) · [사전 검증 기록](docs/verification.md) · [엣지 케이스 시험](docs/edge-tests.md)

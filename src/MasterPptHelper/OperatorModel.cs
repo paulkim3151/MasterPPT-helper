@@ -102,6 +102,23 @@ namespace MasterPptHelper
         public string Name {get;set;}
         public string Path {get;set;}
         public string Version;
+        public bool Checking, InShow;
+        public MasterMatch Match;
+        public bool Candidate {
+            get {return Match!=MasterMatch.None || (Name??"").IndexOf("MasterPPT",StringComparison.OrdinalIgnoreCase)>=0;}
+        }
+        public static Document AutoPick(IList<Document> items)
+        {
+            // A live candidate cannot be outranked by any non-running deck.
+            if(items.Count==1 && items[0].Candidate)return items[0];
+            var live=items.Where(p=>p.InShow && p.Candidate).ToList();
+            if(live.Count!=0)
+                return live.Count==1 && !items.Any(p=>p.InShow && !p.Candidate && p.Checking) ? live[0] : null;
+            if(items.Any(p=>p.Checking))return null;
+            var best=items.Where(p=>p.Candidate).GroupBy(p=>p.Match)
+                .OrderByDescending(g=>g.Key).FirstOrDefault();
+            return best!=null && best.Count()==1 ? best.First() : null;
+        }
         public override string ToString() {return Name;}
     }
 

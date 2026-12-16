@@ -22,6 +22,8 @@ namespace MasterPptHelper
         Dispatcher worker;
         readonly ManualResetEvent ready=new ManualResetEvent(false);
         readonly Dictionary<int,object> docs=new Dictionary<int,object>();
+        readonly Dictionary<int,PresentationProbe> probes=new Dictionary<int,PresentationProbe>();
+        bool firstConnection=true,checking;
         Dictionary<int,Document> labels=new Dictionary<int,Document>();
         readonly OfficeReader reader=new OfficeReader();
         readonly List<Slide> pages=new List<Slide>();
@@ -52,16 +54,18 @@ namespace MasterPptHelper
         {
             worker=Dispatcher.CurrentDispatcher;
             var timer=new DispatcherTimer(DispatcherPriority.Background,worker);
-            var normal=TimeSpan.FromMilliseconds(45);
-            var indexing=TimeSpan.FromMilliseconds(1);
-            timer.Interval=normal;
-            timer.Tick+=delegate {
+            timer.Interval=TimeSpan.FromMilliseconds(45);
+            Action tick=null;
+            tick=delegate {
                 Safe(Poll);
-                // A structural edit requires a complete ID map. Yield between the
-                // 32 ms chunks for show commands without an idle poll delay per chunk.
-                var interval=sorting && status=="sync" ? indexing : normal;
-                if(timer.Interval!=interval)timer.Interval=interval;
+                if(disposed)return;
+                // Let higher-priority operator commands run between batches without
+                // accumulating a Windows timer delay for each batch of slide IDs.
+                if((sorting && status=="sync") || (checking && status==""))
+                    worker.BeginInvoke(tick,DispatcherPriority.Background);
+                else timer.Start();
             };
+            timer.Tick+=delegate {timer.Stop();tick();};
             timer.Start();ready.Set();Dispatcher.Run();
             timer.Stop();docs.Clear();app=doc=show=null;
         }
@@ -99,6 +103,9 @@ namespace MasterPptHelper
         {
             Queue(delegate {
                 object target;
+                if(key!=0) {
+                    firstConnection=false;checking=false;probes.Clear();
+                }
                 Clear();
                 if(key==0 || !docs.TryGetValue(key,out target)) return;
                 selected=key;doc=target;
@@ -108,7 +115,7 @@ namespace MasterPptHelper
         }
         public void Refresh()
         {
-            Queue(delegate { Discover(); if(doc!=null) Load(); });
+            Queue(delegate { probes.Clear(); Discover(); if(doc!=null) Load(); });
         }
         public void Prioritize(int number)
         {
@@ -165,14 +172,65 @@ namespace MasterPptHelper
             }
             PublishDocs(current);
         }
+        void CheckCandidates(List<Document> current)
+        {
+            checking=false;
+            if(!firstConnection || current.Count==0)return;
+            // Recheck the show even if no file was opened, closed or renamed.
+            if(current.Count>1) {
+                dynamic windows=app.SlideShowWindows;
+                int count=windows.Count;
+                for(int i=1;i<=count;i++) {
+                    object owner=windows[i].Presentation;
+                    foreach(var item in current)
+                        if(Same(owner,docs[item.Key])) {item.InShow=true;break;}
+                }
+            }
+            foreach(var item in current) {
+                dynamic source=docs[item.Key];
+                try {
+                    int size=source.Slides.Count;
+                    bool clean=(int)source.Saved==-1;
+                    PresentationProbe probe;
+                    if(!probes.TryGetValue(item.Key,out probe) || !probe.Current(item.Path,size,clean))
+                        probes[item.Key]=probe=new PresentationProbe(item.Path,size,clean);
+                    item.Match=probe.Match;
+                    item.Checking=!probe.Complete && !((item.InShow || current.Count==1) && item.Candidate);
+                    checking|=item.Checking;
+                } catch(COMException ex) {
+                    if(OfficeReader.IsBusy(ex))throw;
+                } catch(UnauthorizedAccessException) { }
+                catch(Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+            }
+        }
+        void CheckNextBatch()
+        {
+            var limit=DateTime.UtcNow.AddMilliseconds(32);
+            foreach(var item in labels.Values.Where(x=>x.Checking).OrderByDescending(x=>x.InShow)) {
+                var probe=probes[item.Key];
+                while(!probe.Complete) {
+                    probe.Advance(docs[item.Key]);
+                    if((item.InShow || labels.Count==1) && probe.Match!=MasterMatch.None) {
+                        nextDocs=DateTime.MinValue;
+                        return;
+                    }
+                    if(DateTime.UtcNow>=limit)return;
+                }
+            }
+            // Publish only after checking the open documents and running shows again.
+            checking=false;nextDocs=DateTime.MinValue;
+        }
         void PublishDocs(List<Document> current)
         {
             var next=current.ToDictionary(p=>p.Key);
-            foreach(var key in docs.Keys.Where(k=>!next.ContainsKey(k)).ToList()) docs.Remove(key);
+            foreach(var key in docs.Keys.Where(k=>!next.ContainsKey(k)).ToList()) {
+                docs.Remove(key);probes.Remove(key);
+            }
             if(selected!=0 && !next.ContainsKey(selected)) Clear();
             bool renamed=selected!=0 && labels.ContainsKey(selected) && next[selected].Path!=labels[selected].Path;
+            CheckCandidates(current);
             labels=next;
-            string signature=string.Join("\n",current.Select(x=>x.Key+"|"+x.Path));
+            string signature=string.Join("\n",current.Select(x=>x.Key+"|"+x.Path+"|"+x.Name+"|"+x.InShow+"|"+x.Checking+"|"+x.Match));
             if(lastList!=signature) {
                 lastList=signature;
                 Send(()=>{if(Documents!=null) Documents(current);});
@@ -353,7 +411,7 @@ namespace MasterPptHelper
         {
             var time=DateTime.UtcNow;
             if(time>=nextDocs) Discover();
-            if(doc==null) return;
+            if(doc==null) {if(checking)CheckNextBatch();return;}
             if(time>=nextLive) {
                 nextLive=time.AddMilliseconds(135);
                 var live=ReadShow();

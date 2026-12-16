@@ -168,6 +168,8 @@ namespace MasterPptHelper
                 var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 Console.WriteLine("Client "+(IntPtr.Size*8)+"-bit CLR "+Environment.Version+" "+System.Globalization.CultureInfo.CurrentCulture.Name);
                 if(args.Length==1 && args[0]=="--compat") { Compatibility();app.Shutdown();return 0; }
+                if(args.Length==3 && args[0]=="--selection") { SelectionTests(args[1],args[2]);app.Shutdown();return 0; }
+                if(args.Length==3 && args[0]=="--office-selection") { OfficeSelection(args[1],args[2]);app.Shutdown();return 0; }
                 if(args.Length==3 && args[0]=="--edges") { EdgeSuite(args[1],args[2]);app.Shutdown();return 0; }
                 if(args.Length==3 && args[0]=="--office-edges") { OfficeEdges(args[1],args[2]);app.Shutdown();return 0; }
                 if(args.Length==1 && args[0]=="--office") { OfficeTest();app.Shutdown();return 0; }

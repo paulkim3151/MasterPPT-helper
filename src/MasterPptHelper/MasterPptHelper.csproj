@@ -38,6 +38,7 @@
     <Compile Include="OfficeReader.cs" />
     <Compile Include="OperatorModel.cs" />
     <Compile Include="PowerPointBridge.cs" />
+    <Compile Include="PresentationProbe.cs" />
     <Compile Include="PptxReader.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="ViewData.cs" />

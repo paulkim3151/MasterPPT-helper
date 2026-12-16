@@ -70,6 +70,7 @@ namespace MasterPptHelper
                 Get<RowDefinition>("HeaderRow").Height=new GridLength(compact?50:64);
                 Get<RowDefinition>("FooterRow").Height=new GridLength(compact?35:42);
                 Get<ScrollViewer>("PartStrip").MaxHeight=compact?40:110;
+                Get<StackPanel>("Empty").Margin=new Thickness(0,0,0,compact?0:80);
                 Visible("Brand",width>=950);
             };
             board.SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
@@ -128,10 +129,10 @@ namespace MasterPptHelper
             Txt("PickHint").Text=T("열린 PowerPoint 문서 선택","Select an open PowerPoint file");
         }
 
-        void ShowDocuments(List<Document> list)
+        internal void ShowDocuments(List<Document> list)
         {
             var selected=Model.Target==null ? null : list.FirstOrDefault(p=>p.Key==Model.Target.Key);
-            if(!wasConnected && selected==null && list.Count==1) selected=list[0];
+            if(!wasConnected && selected==null) selected=Document.AutoPick(list);
             settingDocs=true;
             docs.ItemsSource=list;docs.SelectedItem=selected;
             docs.IsEnabled=list.Count>0 && !Model.Live.On;
@@ -266,13 +267,25 @@ namespace MasterPptHelper
             Visible("PickHint",!loaded);Visible("Empty",!has);
             docs.IsEnabled=docs.Items.Count>0 && !live.On;
             bool loading=loaded && status=="loading";
-            Txt("EmptyTitle").Text=loading?T("가사를 불러오는 중입니다","Loading slides"):
-                loaded?T("표시할 슬라이드가 없습니다","No slides to display"):
-                docs.Items.Count>0?T("대상 문서를 선택하세요","Choose a presentation"):
-                T("PowerPoint에서 문서를 열어 주세요","Open a presentation in PowerPoint");
-            Txt("EmptyDetail").Text=loaded?T("PowerPoint 문서 상태를 확인하고 새로 고침하세요.","Check the presentation and refresh."):
-                T("열린 문서가 위 목록에 나타납니다. 문서가 하나뿐이면 처음에 자동으로 연결합니다.","Open files appear above. A single document connects automatically on first launch.");
-            Visible("Retry",!loading);
+            if(!has) {
+                var items=docs.Items.OfType<Document>();
+                bool initial=!loaded && !wasConnected && docs.Items.Count>0;
+                bool checking=initial && items.Any(p=>p.Checking);
+                bool missing=initial && !checking && !items.Any(p=>p.Candidate);
+                Txt("EmptyTitle").Text=loading?T("가사를 불러오는 중입니다","Loading slides"):
+                    loaded?T("표시할 슬라이드가 없습니다","No slides to display"):
+                    checking?T("MasterPPT를 확인하고 있습니다","Checking open presentations"):
+                    missing?T("MasterPPT를 찾지 못했습니다","No MasterPPT found"):
+                    initial?T("자동 선택 후보가 여러 개입니다","Multiple presentations match"):
+                    docs.Items.Count>0?T("대상 문서를 선택하세요","Choose a presentation"):
+                    T("PowerPoint에서 문서를 열어 주세요","Open a presentation in PowerPoint");
+                Txt("EmptyDetail").Text=loaded?T("PowerPoint 문서 상태를 확인하고 새로 고침하세요.","Check the presentation and refresh."):
+                    missing?T("MasterPPT 또는 언어별 가사 자리표시자가 있는 PPT를 열어 주세요.\n일반 PPT도 위 목록에서 직접 선택할 수 있습니다.",
+                        "Open a MasterPPT or a presentation with language placeholders.\nYou can also select a regular presentation from the list above."):
+                    docs.Items.Count>0?T("위 목록에서 사용할 문서를 직접 선택할 수 있습니다.","Select a presentation from the list above."):
+                    T("열린 문서가 위 목록에 나타납니다.","Open presentations appear in the list above.");
+                Visible("Retry",!loading && !checking);
+            }
             Btn("StartStop").IsEnabled=loaded && (has || live.On);
             ButtonText("StartStop",live.On?T("쇼 종료   Esc","End show   Esc"):T("쇼 시작   F5","Start show   F5"));
             Btn("StartStop").Background=Color(live.On?"#432A33":"#61E3B5");
