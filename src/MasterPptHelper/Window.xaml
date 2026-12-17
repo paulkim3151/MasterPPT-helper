@@ -208,19 +208,63 @@
                        Foreground="#F7F9FD" TextAlignment="Center" FlowDirection="{Binding Typeface.Direction}"/>
            </Viewbox>
           </Border>
-          <DockPanel Grid.Row="1" Margin="3,2,2,0" VerticalAlignment="Center">
-           <TextBlock x:Name="n" Text="{Binding Number}" FontWeight="Bold" Foreground="#E7EFF9" FontSize="14" Margin="0,0,10,0"/>
-           <TextBlock x:Name="mark" Text="{Binding Mark}" DockPanel.Dock="Right" Foreground="#F5C77B" FontWeight="SemiBold" FontSize="12"/>
-           <TextBlock Text="{Binding Part}" Foreground="#A4BFE4" TextTrimming="CharacterEllipsis" FontSize="12" VerticalAlignment="Center"/>
-          </DockPanel>
+          <Border x:Name="band" Grid.Row="1" Margin="0,3,0,0" CornerRadius="5" Padding="8,0" Background="Transparent">
+           <Grid x:Name="bandArea">
+            <Viewbox StretchDirection="DownOnly">
+             <DockPanel MinWidth="{Binding ActualWidth,ElementName=bandArea}">
+              <StackPanel x:Name="partName" Orientation="Horizontal" VerticalAlignment="Center">
+               <Path x:Name="startIcon" Visibility="Collapsed" Margin="0,0,6,0" VerticalAlignment="Center"
+                     Fill="{Binding StartColor}" Stretch="Uniform" Width="15" Data="M0,0 H2 V14 H0 Z M5,0 L16,7 5,14 Z"/>
+               <TextBlock x:Name="code" Text="{Binding Part}" Foreground="#8E9EB6" FontWeight="SemiBold" FontSize="13"/>
+              </StackPanel>
+              <TextBlock x:Name="n" DockPanel.Dock="Right" Text="{Binding Number}" FontWeight="SemiBold" Foreground="#A9B6CA"
+                         FontSize="14" VerticalAlignment="Center" Margin="6,0,0,0"/>
+              <Border x:Name="status" HorizontalAlignment="Right" CornerRadius="4" Padding="6,1" Margin="5,0,0,0"
+                      VerticalAlignment="Center" Background="#402D15">
+               <TextBlock x:Name="mark" Text="{Binding Mark}" Foreground="#F5C77B" FontWeight="Bold" FontSize="12"/>
+              </Border>
+             </DockPanel>
+            </Viewbox>
+           </Grid>
+          </Border>
          </Grid>
          <ControlTemplate.Triggers>
+          <DataTrigger Binding="{Binding Part}" Value="">
+           <Setter TargetName="band" Property="Padding" Value="3,0"/>
+           <Setter TargetName="n" Property="DockPanel.Dock" Value="Left"/>
+           <Setter TargetName="n" Property="Margin" Value="0"/>
+           <Setter TargetName="n" Property="Foreground" Value="#F4F7FD"/>
+           <Setter TargetName="n" Property="FontWeight" Value="Bold"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding StartsPart}" Value="True">
+           <Setter TargetName="band" Property="Background" Value="#293548"/>
+           <Setter TargetName="startIcon" Property="Visibility" Value="Visible"/>
+           <Setter TargetName="code" Property="FontSize" Value="17"/>
+           <Setter TargetName="code" Property="FontWeight" Value="Bold"/>
+           <Setter TargetName="code" Property="Foreground" Value="#F3F7FF"/>
+           <Setter TargetName="n" Property="Foreground" Value="#D4DEED"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding StackBand}" Value="True">
+           <Setter TargetName="band" Property="Padding" Value="2,0"/>
+           <Setter TargetName="partName" Property="DockPanel.Dock" Value="Top"/>
+           <Setter TargetName="partName" Property="HorizontalAlignment" Value="Center"/>
+           <Setter TargetName="startIcon" Property="Width" Value="10"/>
+           <Setter TargetName="startIcon" Property="Margin" Value="0,0,3,0"/>
+           <Setter TargetName="code" Property="FontSize" Value="11"/>
+           <Setter TargetName="n" Property="FontSize" Value="10"/>
+           <Setter TargetName="n" Property="Margin" Value="2,0,0,0"/>
+           <Setter TargetName="mark" Property="FontSize" Value="10"/>
+           <Setter TargetName="status" Property="Margin" Value="0"/>
+           <Setter TargetName="status" Property="Padding" Value="1,0"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Mark}" Value=""><Setter TargetName="status" Property="Visibility" Value="Collapsed"/></DataTrigger>
           <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="lyric" Property="Foreground" Value="#8999B0"/><Setter TargetName="lyric" Property="FontWeight" Value="Normal"/></DataTrigger>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="card" Property="BorderBrush" Value="#8BA9D0"/><Setter TargetName="card" Property="Background" Value="#121B28"/></Trigger>
           <DataTrigger Binding="{Binding Kind}" Value="focus"><Setter TargetName="card" Property="BorderBrush" Value="#86AAEA"/><Setter TargetName="card" Property="BorderThickness" Value="2"/></DataTrigger>
           <DataTrigger Binding="{Binding Kind}" Value="live">
+           <Setter TargetName="n" Property="Foreground" Value="#66E3B8"/>
            <Setter TargetName="card" Property="Background" Value="#102821"/><Setter TargetName="card" Property="BorderBrush" Value="#5BE4B4"/><Setter TargetName="card" Property="BorderThickness" Value="3"/>
-           <Setter TargetName="mark" Property="Foreground" Value="#5BE4B4"/><Setter TargetName="n" Property="Foreground" Value="#5BE4B4"/>
+           <Setter TargetName="status" Property="Background" Value="#0B342A"/><Setter TargetName="mark" Property="Foreground" Value="#5BE4B4"/>
           </DataTrigger>
           <DataTrigger Binding="{Binding Kind}" Value="cue"><Setter TargetName="card" Property="BorderBrush" Value="#F5C77B"/><Setter TargetName="card" Property="BorderThickness" Value="2"/></DataTrigger>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="card" Property="Opacity" Value=".65"/></Trigger>

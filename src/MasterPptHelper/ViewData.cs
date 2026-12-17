@@ -52,6 +52,10 @@ namespace MasterPptHelper
         public int Number {get {return Source.Number;}}
         public string Text {get;set;}
         public string Part {get;set;}
+        public string StartColor {get;set;}
+        public bool StartsPart {get {return StartColor!=null;}}
+        public double CardWidth {get;set;}
+        public bool StackBand {get {return Part!="" && (CardWidth<85 || (CardWidth<128 && Mark!=""));}}
         public string TipHeading {get;set;}
         public string TipText {get {return Text;}}
         public string Tip {get {return TipHeading+"\n"+Text;}}
@@ -78,11 +82,24 @@ namespace MasterPptHelper
     }
     internal sealed class CardRow
     {
+        static readonly Dictionary<string,string> startColors=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
+            {"V","#7BC5FF"},{"C","#C5A7FF"},{"B","#FF9F8F"},
+            {"BA","#FFBC79"},{"BB","#62DFE5"},{"T","#F899D2"}
+        };
+        static string StartColor(string code)
+        {
+            int end=code.Length;
+            while(end>0 && char.IsDigit(code[end-1]))end--;
+            string color;
+            return startColors.TryGetValue(code.Substring(0,end),out color)?color:"#C3D1E4";
+        }
+
         public int Columns {get;set;}
         public List<Card> Cards {get;set;}
         public static CardRow Build(OperatorModel m,int start,int cols,double width)
         {
-            double size=Math.Max(90,(width-16)/cols-10);
+            double cardWidth=(width-16)/cols-10;
+            double size=Math.Max(90,cardWidth);
             var row=new CardRow {Columns=cols,Cards=new List<Card>()};
             int language=m.Language;
             var first=m.Deck.Group(start);
@@ -91,10 +108,13 @@ namespace MasterPptHelper
                 var song=m.Deck.Group(i);
                 if(song!=first && (first.Known || song.Known))break;
                 bool muted=slide.Lyric(language)=="";
-                var card=new Card {Source=slide,Text=m.Caption(slide),Part=slide.PartLabel(m.Settings.English,true),
+                string part=slide.Blank?"":slide.Part;
+                string label=part==""?"":slide.PartLabel;
+                var card=new Card {Source=slide,Text=m.Caption(slide),CardWidth=cardWidth,Part=cardWidth<150?part:label,
+                    StartColor=part!="" && song.Parts.Contains(slide)?StartColor(part):null,
                     Muted=muted, Height=Math.Round(size*9/16)+27,Font=muted?14:Math.Max(16,Math.Min(34,size/12)),
                     Typeface=muted ? LyricFont.Default : LyricFont.For(language)};
-                card.TipHeading=i+"   "+song.Display(m.Settings.English)+"   "+card.Part;
+                card.TipHeading=i+"   "+song.Display(m.Settings.English)+"   "+label;
                 card.SetState(m,Words.Number(m.Digits));row.Cards.Add(card);
             }
             return row;

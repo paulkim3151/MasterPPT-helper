@@ -217,17 +217,14 @@ namespace MasterPptHelper
         public int PartPage { get { return Words.Number(Get("PART_PAGE")); } }
         public int PartTotal { get { return Words.Number(Get("PART_TOTAL")); } }
         public bool PartStart { get { return Part!="" && PartPage==1 && Occurrence>0 && PartTotal>0; } }
-        public string PartLabel(bool en, bool pages)
+        public string PartLabel
         {
-            string label=Part;
-            if(label=="") return "";
-            // Keep the original tag for navigation, duplicate checks and cue tracking.
-            if(Regex.IsMatch(label,@"^B[AB][1-9][0-9]*$"))
-                label="Bridge "+label.Substring(1);
-            else if(Regex.IsMatch(label,@"^T[1-9][0-9]*$"))
-                label="Tag "+label.Substring(1);
-            string repeat=Occurrence>1 ? (en ? " · #"+Occurrence : " · "+Occurrence+"회") : "";
-            return label+repeat+(pages && PartPage>0 && PartPage<=PartTotal ? "   "+PartPage+"/"+PartTotal : "");
+            get {
+                string label=Part;
+                if(Regex.IsMatch(label,@"^B[AB][1-9][0-9]*$"))return "Bridge "+label.Substring(1);
+                if(Regex.IsMatch(label,@"^T[1-9][0-9]*$"))return "Tag "+label.Substring(1);
+                return label;
+            }
         }
 
         public Slide At(int index, string sectionKey, string section)
@@ -297,7 +294,7 @@ namespace MasterPptHelper
                 if(slide.PartStart) song.Parts.Add(slide);
                 groups[slide.Number-1]=song;
             }
-            // Retain page labels, but withhold ambiguous jump buttons after copying or editing slides.
+            // The card start marker and jump button must refer to the same unambiguous slide.
             foreach(var group in Songs) {
                 var duplicates=group.Parts.GroupBy(p=>new {Name=p.Part.ToUpperInvariant(),p.Occurrence})
                     .Where(g=>g.Count()>1).SelectMany(g=>g);

@@ -303,8 +303,12 @@ namespace MasterPptHelper
                 before.Title!=after.Title || before.Subtitle!=after.Subtitle || before.Id!=after.Id ||
                 oldLang!=Model.Language || !langs.SequenceEqual(Model.Deck.Languages)) Render();
             else {
-                int row=rowByNumber[s.Number];
-                rows[row]=CardRow.Build(Model,rows[row].Cards[0].Number,columns,board.ActualWidth);
+                // Editing a duplicate start can also change a marker on another row.
+                var changed=new HashSet<Slide>(before.Parts);
+                changed.SymmetricExceptWith(after.Parts);
+                changed.Add(s);
+                foreach(int row in changed.Select(p=>rowByNumber[p.Number]).Distinct())
+                    rows[row]=CardRow.Build(Model,rows[row].Cards[0].Number,columns,board.ActualWidth);
                 bool switched=context!=null && Model.LiveContext!=null && context.Id!=Model.LiveContext.Id;
                 if(switched || Model.Query!="" || tab==1) UpdateNavigation();
                 UpdateStatus();
@@ -524,7 +528,7 @@ namespace MasterPptHelper
             badge.BorderBrush=Color(live.Black?"#A47738":live.On?"#2F7863":"#374357");
             Txt("LiveText").Text=live.On?(live.Black?T("블랙","Black"):T("●  송출 중","●  Live"))+"   "+(live.Index>0?live.Index.ToString():"–"):T("쇼 대기","Standby");
             Txt("LiveText").Foreground=Color(live.Black?"#FFD28B":live.On?"#67EAB9":"#B3C4DA");
-            string part=current==null?"":current.Blank?T("빈 장","Blank"):current.PartLabel(En,true);
+            string part=current==null?"":current.Blank?T("빈 장","Blank"):current.PartLabel;
             string detail=active==null?"":active.Display(En);
             Txt("LiveDetail").Text=!live.On && has ? T(m.FocusNumber+"번부터 시작","Start at slide "+m.FocusNumber) :
                 (part!=""?part+"   ":"")+detail;
@@ -563,7 +567,8 @@ namespace MasterPptHelper
                 parts.Children.Clear();
                 foreach(var slide in song.Parts) {
                     var button=new Button{Tag=slide.Id,Margin=new Thickness(0,2,6,5),
-                        Padding=new Thickness(10,5,10,5),FontSize=13,ToolTip=new ToolTip()};
+                        Padding=new Thickness(12,6,12,6),MinWidth=54,FontSize=16,
+                        BorderThickness=new Thickness(2),ToolTip=new ToolTip()};
                     button.Click+=delegate {FocusBoard();Choose(Model.Deck.Find((int)button.Tag));};
                     parts.Children.Add(button);
                 }
@@ -574,9 +579,11 @@ namespace MasterPptHelper
                 var p=song.Parts[i];
                 var button=(Button)parts.Children[i];
                 bool here=active && live.Index>=p.Number && live.Index<p.Number+p.PartTotal;
-                button.Content=p.PartLabel(En,false)+"    "+p.Number;
-                button.Foreground=Color(here?"#72EDC0":"#BED0EA");
-                button.Background=Color(here?"#15382F":"#202A3B");
+                button.Content=p.PartLabel;
+                button.Foreground=Color(here?"#79F0C5":"#BBC8DB");
+                button.Background=Color(here?"#123A30":"#1B2535");
+                button.BorderBrush=Color(here?"#49CDA2":"#2C384A");
+                button.FontWeight=here?FontWeights.Bold:FontWeights.SemiBold;
                 var tip=(ToolTip)button.ToolTip;
                 var font=p.Lyric(Model.Language)=="" ? LyricFont.Default : LyricFont.For(Model.Language);
                 tip.FontFamily=font.Family;

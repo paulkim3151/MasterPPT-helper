@@ -101,17 +101,41 @@ namespace MasterPptHelper
                 v.LoadPages(1,slides);
                 var buttons=((WrapPanel)v.Window.FindName("Parts")).Children.Cast<Button>().ToArray();
                 Check(buttons.Select(b=>b.Content.ToString()).SequenceEqual(new[]{
-                    "Bridge A1    1","Bridge B1    2","Bridge A2    3","Bridge A1 · 2회    4","B1    5",
-                    "Tag 1    6","Tag 2    7","Tag 1 · 2회    8"
-                }),"bridge and tag variants, repeats and legacy part buttons");
-                Check(slides[3].Part=="BA1" && slides[3].PartLabel(true,true)=="Bridge A1 · #2   1/1",
-                    "bridge display keeps raw tag, repeat and page");
-                Check(slides[8].Part=="T1" && slides[8].PartLabel(true,true)=="Tag 1 · #2   2/2" &&
-                    slides[8].PartLabel(false,true)=="Tag 1 · 2회   2/2","tag repeat and page in both languages");
+                    "Bridge A1","Bridge B1","Bridge A2","Bridge A1","B1","Tag 1","Tag 2","Tag 1"
+                }),"part shortcuts show only names and keep repeated destinations");
+                Render(v,"part-bands",1300,800);
+                var board=(ListBox)v.Window.FindName("Board");
+                Func<int,Card> card=n=>board.Items.Cast<CardRow>().SelectMany(r=>r.Cards).Single(c=>c.Number==n);
+                Check(buttons.Select(b=>b.Foreground.ToString()).Distinct().Count()==1 &&
+                    buttons.Select(b=>b.Background.ToString()).Distinct().Count()==1,
+                    "idle shortcuts share neutral colors");
+                Check(card(8).StartsPart && !card(9).StartsPart && card(8).Part=="Tag 1" && card(9).Part=="Tag 1" &&
+                    slides[8].Occurrence==2 && slides[8].PartPage==2,"start marker only on first card, counters kept for navigation");
+                Func<int,Button> visible=n=>Descendants<Button>(board).Single(b=>b.Tag==card(n));
+                Func<int,Border> band=n=>(Border)visible(n).Template.FindName("band",visible(n));
+                Func<int,System.Windows.Shapes.Path> icon=n=>(System.Windows.Shapes.Path)visible(n).Template.FindName("startIcon",visible(n));
+                Check(icon(1).Fill.ToString()==icon(3).Fill.ToString() && icon(1).Fill.ToString()!=icon(2).Fill.ToString() &&
+                    band(1).Background.ToString()==band(2).Background.ToString(),
+                    "Bridge A and B have distinct start icons on the same neutral band");
+                Check(icon(8).Visibility==Visibility.Visible && icon(9).Visibility==Visibility.Collapsed &&
+                    band(8).Background.ToString()==band(1).Background.ToString() && band(9).Background==Brushes.Transparent,
+                    "only the first slide has a band and icon");
                 foreach(var button in buttons) {
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,button));
                     Check(v.Model.Deck.At(v.Model.FocusNumber).Id==(int)button.Tag,"part jump "+button.Content);
                 }
+                v.ShowPlayback(1,OnAir(v.Model.Deck,9));
+                Check(buttons.Take(7).All(b=>b.Foreground.ToString()!=buttons[7].Foreground.ToString()) &&
+                    buttons[7].FontWeight==FontWeights.Bold,"only the live occurrence is highlighted");
+                Check(((TextBlock)v.Window.FindName("LiveDetail")).Text=="Tag 1   "+v.Model.LiveSong.Display(false),
+                    "live label omits counters");
+                var copy=SampleSlide(6);
+                copy.Tags["PART"]="BA1";copy.Tags["OCCURRENCE"]="1";
+                v.ApplyChange(1,copy);
+                Check(!card(1).StartsPart && !card(6).StartsPart && card(4).StartsPart,
+                    "ambiguous edit removes markers across rows without affecting another occurrence");
+                v.ApplyChange(1,slides[5]);
+                Check(card(1).StartsPart && card(6).StartsPart,"restored start markers after edit");
             } finally {v.Window.Close();}
         }
         static void PunctuationSearch()
