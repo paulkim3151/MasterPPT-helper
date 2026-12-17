@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
+using System.Windows;
 
 namespace MasterPptHelper
 {
@@ -95,6 +96,8 @@ namespace MasterPptHelper
         }
 
         public int Columns {get;set;}
+        public Thickness CardMargin {get;private set;}
+        public bool Divider {get;private set;}
         public List<Card> Cards {get;set;}
         public static CardRow Build(OperatorModel m,int start,int cols,double width)
         {
@@ -117,6 +120,12 @@ namespace MasterPptHelper
                 card.TipHeading=i+"   "+song.Display(m.Settings.English)+"   "+label;
                 card.SetState(m,Words.Number(m.Digits));row.Cards.Add(card);
             }
+            // Redistribute the existing 12 DIP gap so card size and scroll offsets stay fixed.
+            int end=start+row.Cards.Count-1;
+            bool afterSong=first.Known && start==first.Start && start>1 && m.Deck.Group(start-1).Known;
+            row.Divider=first.Known && end==first.End && end<m.Deck.Slides.Count && m.Deck.Group(end+1).Known;
+            int top=3+(afterSong?4:0)-(row.Divider?2:0);
+            row.CardMargin=new Thickness(0,top,0,12-top);
             return row;
         }
 

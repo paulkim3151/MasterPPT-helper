@@ -68,6 +68,9 @@ namespace MasterPptHelper
                 Func<bool> aligned=()=>rows().SelectMany(r=>r.Cards).Select(c=>c.Number).SequenceEqual(Enumerable.Range(1,slides.Count)) &&
                     rows().All(r=>r.Cards.Select(c=>m.Deck.Group(c.Number)).Distinct().Count()==1 && r.Cards.Count<=r.Columns);
                 Check(aligned(),"all slides exactly once without mixed songs");
+                Func<bool> separated=()=>rows().Where(r=>r.Divider).Select(r=>r.Cards.Last().Number)
+                    .SequenceEqual(m.Deck.Songs.Skip(1).Select(s=>s.Start-1));
+                Check(separated(),"one divider between songs with no trailing line");
                 v.ShowPlayback(1,OnAir(m.Deck,40));
                 Render(v,"song-start",1300,800);
                 var viewer=Descendants<ScrollViewer>(board).First();
@@ -108,6 +111,7 @@ namespace MasterPptHelper
                 Check(viewer.VerticalOffset>0,"return to live resumes scrolling");
                 Click(v,"ZoomIn");Pump(80);
                 Check(aligned() && m.Settings.Columns==4 && card(55).Kind=="live","zoom reflows without duplicates");
+                Check(separated(),"dividers follow song boundaries after zoom");
                 var edit=slides[54].At(55,slides[54].SectionKey,slides[54].Section);
                 edit.Lyrics=new Dictionary<int,string>(edit.Lyrics);edit.Lyrics[m.Language]="changed";
                 v.ApplyChange(1,edit);
@@ -115,6 +119,7 @@ namespace MasterPptHelper
                 VerifySidebarJumps(v);
                 v.LoadPages(1,Enumerable.Range(1,11).Select(i=>new Slide{Id=1000+i,Number=i}).ToList());
                 Check(rows().Select(r=>r.Cards.Count).SequenceEqual(new[]{4,4,3}),"ordinary slides remain continuous");
+                Check(rows().All(r=>!r.Divider),"no song dividers on ordinary slides");
             } finally {v.Window.Close();}
         }
 

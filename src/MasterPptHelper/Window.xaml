@@ -186,7 +186,8 @@
    </Grid>
   </DataTemplate>
   <DataTemplate x:Key="SlideRow">
-   <ItemsControl ItemsSource="{Binding Cards}">
+   <Grid>
+   <ItemsControl ItemsSource="{Binding Cards}" Margin="{Binding CardMargin}">
     <ItemsControl.ItemsPanel>
      <ItemsPanelTemplate>
       <UniformGrid Rows="1" Columns="{Binding Columns}"/>
@@ -194,7 +195,7 @@
     </ItemsControl.ItemsPanel>
     <ItemsControl.ItemTemplate>
      <DataTemplate>
-      <Button Tag="{Binding}" Height="{Binding Height}" Margin="5,3,5,9" Cursor="Hand" Focusable="False"
+      <Button Tag="{Binding}" Height="{Binding Height}" Margin="5,0" Cursor="Hand" Focusable="False"
               AutomationProperties.Name="{Binding Tip}">
        <Button.ToolTip><ToolTip Style="{StaticResource LyricTip}"/></Button.ToolTip>
        <Button.Template>
@@ -275,6 +276,14 @@
      </DataTemplate>
     </ItemsControl.ItemTemplate>
    </ItemsControl>
+   <Border x:Name="SongDivider" VerticalAlignment="Bottom" Height="1" Margin="5,0,5,2"
+           Background="#42516A" IsHitTestVisible="False" Visibility="Collapsed"/>
+   </Grid>
+   <DataTemplate.Triggers>
+    <DataTrigger Binding="{Binding Divider}" Value="True">
+     <Setter TargetName="SongDivider" Property="Visibility" Value="Visible"/>
+    </DataTrigger>
+   </DataTemplate.Triggers>
   </DataTemplate>
  </Window.Resources>
  <Grid x:Name="Root" Focusable="True" Background="#10151F">
