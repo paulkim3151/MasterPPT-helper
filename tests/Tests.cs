@@ -85,6 +85,35 @@ namespace MasterPptHelper
             m.Confirm(new LiveState{Session=4,SlideId=501,Index=1,State=3});
             Check(m.CueId==0,"cue cannot cross shows");
         }
+        static void PartButtons()
+        {
+            var slides=new[]{"BA1","BB1","BA2","BA1","B1","T1","T2","T1","T1"}.Select((part,i)=>{
+                var slide=SampleSlide(i+1);
+                slide.Tags["PART"]=part;
+                slide.Tags["OCCURRENCE"]=i==3 || i>=7?"2":"1";
+                if(i>=7)slide.Tags["PART_TOTAL"]="2";
+                if(i==8)slide.Tags["PART_PAGE"]="2";
+                return slide;
+            }).ToList();
+            var v=new MainWindow(new Preferences(),false);
+            try {
+                v.ShowDocuments(new List<Document>{new Document{Key=1,Name="MasterPPT.pptx",Path="sample"}});
+                v.LoadPages(1,slides);
+                var buttons=((WrapPanel)v.Window.FindName("Parts")).Children.Cast<Button>().ToArray();
+                Check(buttons.Select(b=>b.Content.ToString()).SequenceEqual(new[]{
+                    "Bridge A1    1","Bridge B1    2","Bridge A2    3","Bridge A1 · 2회    4","B1    5",
+                    "Tag 1    6","Tag 2    7","Tag 1 · 2회    8"
+                }),"bridge and tag variants, repeats and legacy part buttons");
+                Check(slides[3].Part=="BA1" && slides[3].PartLabel(true,true)=="Bridge A1 · #2   1/1",
+                    "bridge display keeps raw tag, repeat and page");
+                Check(slides[8].Part=="T1" && slides[8].PartLabel(true,true)=="Tag 1 · #2   2/2" &&
+                    slides[8].PartLabel(false,true)=="Tag 1 · 2회   2/2","tag repeat and page in both languages");
+                foreach(var button in buttons) {
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,button));
+                    Check(v.Model.Deck.At(v.Model.FocusNumber).Id==(int)button.Tag,"part jump "+button.Content);
+                }
+            } finally {v.Window.Close();}
+        }
         static void PunctuationSearch()
         {
             var slides=new List<Slide>();
@@ -259,6 +288,7 @@ namespace MasterPptHelper
                 VerifyModel(new Deck(a),true);
                 VerifyModel(new Deck(PptxReader.Read(args[1])),false);
                 DegradedMode();
+                PartButtons();
                 PunctuationSearch();
                 FontTests();
                 TooltipTests(a);

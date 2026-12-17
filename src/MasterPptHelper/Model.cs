@@ -219,9 +219,15 @@ namespace MasterPptHelper
         public bool PartStart { get { return Part!="" && PartPage==1 && Occurrence>0 && PartTotal>0; } }
         public string PartLabel(bool en, bool pages)
         {
-            if(Part=="") return "";
+            string label=Part;
+            if(label=="") return "";
+            // Keep the original tag for navigation, duplicate checks and cue tracking.
+            if(Regex.IsMatch(label,@"^B[AB][1-9][0-9]*$"))
+                label="Bridge "+label.Substring(1);
+            else if(Regex.IsMatch(label,@"^T[1-9][0-9]*$"))
+                label="Tag "+label.Substring(1);
             string repeat=Occurrence>1 ? (en ? " · #"+Occurrence : " · "+Occurrence+"회") : "";
-            return Part+repeat+(pages && PartPage>0 && PartPage<=PartTotal ? "   "+PartPage+"/"+PartTotal : "");
+            return label+repeat+(pages && PartPage>0 && PartPage<=PartTotal ? "   "+PartPage+"/"+PartTotal : "");
         }
 
         public Slide At(int index, string sectionKey, string section)
