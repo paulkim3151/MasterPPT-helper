@@ -192,7 +192,7 @@ namespace MasterPptHelper
             if(item.Number<=0)return;
             scrollPaused=false;Model.FocusNumber=item.Number;Model.Follow=false;Model.Digits="";
             Scroll();UpdateStatus();
-            if(bridge!=null)bridge.Prioritize(item.Number);
+            if(bridge!=null && early==null)bridge.Prioritize(item.Number);
         }
         void AddSong()
         {
@@ -243,14 +243,16 @@ namespace MasterPptHelper
         }
         internal void Choose(Slide s,bool numeric=false)
         {
+            if(early!=null && Model.Live.On)return;
             if(s==null || s.Id==0) {Message(T("슬라이드 번호를 확인하세요.","Check the slide number."));return;}
             scrollPaused=false;
             Dispatch(Model.Choose(s,numeric));
             if(Model.Live.On && Model.Follow && Model.Live.SlideId==s.Id)Scroll();
-            if(bridge!=null)bridge.Prioritize(s.Number);
+            if(bridge!=null && early==null)bridge.Prioritize(s.Number);
         }
         void Step(int delta)
         {
+            if(early!=null && Model.Live.On)return;
             scrollPaused=false;Model.Digits="";
             Dispatch(Model.Step(delta));
         }
@@ -262,6 +264,7 @@ namespace MasterPptHelper
         }
         void Dispatch(Request request)
         {
+            if(request!=null && early!=null)return;
             if(request!=null && bridge!=null) bridge.Command(request);
             // A jump to a different slide will redraw on PowerPoint confirmation.
             // Scrolling now would bring the previous live song back into view.

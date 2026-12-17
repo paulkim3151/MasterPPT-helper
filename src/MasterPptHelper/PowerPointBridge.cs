@@ -20,6 +20,9 @@ namespace MasterPptHelper
         public event Action<int,Slide> Changed;
         public event Action<int,LiveState> Playback;
         public event Action<int,string> Notice;
+        public event Action<string> VersionKnown;
+        internal readonly DiscoveryTrace Discovery;
+        readonly Action<string> logDiscovery;
         readonly Dispatcher ui;
         readonly Func<object> getApplication;
         readonly Func<string,CancellationToken,List<Slide>> readFile;
@@ -39,6 +42,8 @@ namespace MasterPptHelper
         readonly Queue<int> urgent=new Queue<int>();
         dynamic app,doc,show;
         int serial,selected,session,scan,edit,version,failures;
+        string cachedVersion;
+        DateTime nextVersion;
         bool saved,localLoaded,sorting;
         volatile bool disposed;
         string lastList, status="";
@@ -52,10 +57,12 @@ namespace MasterPptHelper
             ()=>Marshal.GetActiveObject("PowerPoint.Application")) { }
 
         internal PowerPointBridge(Dispatcher dispatcher, Func<object> getApplication,
-            Func<string,CancellationToken,List<Slide>> readFile=null)
+            Func<string,CancellationToken,List<Slide>> readFile=null,Action<string> discoveryLog=null)
         {
             ui=dispatcher;
             LoadLog.Startup("bridge");
+            logDiscovery=discoveryLog??LoadLog.Startup;
+            Discovery=new DiscoveryTrace(logDiscovery);
             this.getApplication=getApplication;
             this.readFile=readFile ?? PptxReader.Read;
             var thread=new Thread(Run) { IsBackground=true, Name="PowerPoint STA" };
@@ -109,21 +116,26 @@ namespace MasterPptHelper
         public void Dispose()
         {
             if(disposed)return;
+            Discovery.Dispose();
             disposed=true;worker.BeginInvokeShutdown(DispatcherPriority.Send);
             ready.Dispose();
         }
         public void Select(int key)
         {
+            SelectWithPreview(key,null);
+        }
+        internal void SelectWithPreview(int key,StartupPreview preview)
+        {
             Queue(delegate {
                 object target;
                 if(key!=0) {
+                    Discovery.Dispose();
                     firstConnection=false;checking=false;probes.Clear();
                 }
                 Clear();
                 if(key==0 || !docs.TryGetValue(key,out target)) return;
                 selected=key;doc=target;
-                version=Words.Number(labels[key].Version.Split('.')[0]);
-                Load();
+                Load(preview);
             });
         }
         public void Refresh()
@@ -153,13 +165,13 @@ namespace MasterPptHelper
         }
         void Discover()
         {
+            if(Discovery.Active)Discovery.Begin();
             bool opening=firstConnection && labels.Count==0;
             if(opening)discoveryAttempts++;
             nextDocs=DateTime.UtcNow.AddMilliseconds(opening && discoveryAttempts<=8 ? 200 : 1300);
             if(app==null) {
                 try {
-                    if(opening && discoveryAttempts==1)LoadLog.Startup("GetActiveObject");
-                    app=getApplication();
+                    app=Discovery.Call("GetActiveObject",getApplication);
                     if(opening)LoadLog.Startup("connected attempt="+discoveryAttempts);
                 }
                 catch(COMException ex) {
@@ -169,17 +181,17 @@ namespace MasterPptHelper
             }
             var current=new List<Document>();
             try {
-                string ver=app.Version;
-                dynamic all=app.Presentations;
-                int count=all.Count;
+                dynamic all=Discovery.Call<object>("Application.Presentations",()=>app.Presentations);
+                int count=Discovery.Call<int>("Presentations.Count",()=>all.Count);
                 for(int i=1;i<=count;i++) {
                     try {
-                        dynamic p=all[i];
-                        string name=p.Name,path=p.FullName;
+                        dynamic p=Discovery.Call<object>("Presentations.Item",()=>all[i],i,count);
+                        string name=Discovery.Call<string>("Presentation.Name",()=>p.Name,i,count);
+                        string path=Discovery.Call<string>("Presentation.FullName",()=>p.FullName,i,count);
                         int key=0;
                         foreach(var pair in docs) if(Same(pair.Value,(object)p)) {key=pair.Key;break;}
                         if(key==0) { key=++serial;docs[key]=p; }
-                        current.Add(new Document{Key=key,Name=name,Path=path,Version=ver});
+                        current.Add(new Document{Key=key,Name=name,Path=path,Version=cachedVersion});
                     } catch(UnauthorizedAccessException) {
                         // An inaccessible presentation must not hide the other documents.
                         continue;
@@ -193,11 +205,36 @@ namespace MasterPptHelper
                 if(OfficeReader.IsBusy(ex)) {Status("busy");return;}
                 if(++failures<2) {Status("retry");return;}
                 app=null;current.Clear();
+                cachedVersion=null;version=0;nextVersion=DateTime.MinValue;
             }
             if(opening && (current.Count>0 || discoveryAttempts==1))
                 LoadLog.Startup("names read count="+current.Count+" attempt="+discoveryAttempts);
             if(opening && current.Count>0)nextDocs=DateTime.UtcNow.AddMilliseconds(1300);
             PublishDocs(current);
+        }
+        // Version belongs to the current Office connection, not the selected file.
+        // A failed optional lookup must not invalidate an otherwise usable deck.
+        bool TryReadVersion()
+        {
+            if(cachedVersion!=null)return true;
+            if(DateTime.UtcNow<nextVersion)return false;
+            using(var trace=new DiscoveryTrace(logDiscovery)) {
+                trace.Begin();
+                try {
+                    string value=trace.Call<string>("Application.Version",()=>app.Version);
+                    int major=Words.Number((value??"").Split('.')[0]);
+                    if(major>0) {
+                        cachedVersion=value;
+                        version=major;
+                        Send(()=>{if(VersionKnown!=null)VersionKnown(value);});
+                        return true;
+                    }
+                } catch(COMException) { }
+                catch(UnauthorizedAccessException) { }
+                catch(Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+            }
+            nextVersion=DateTime.UtcNow.AddSeconds(5);
+            return false;
         }
         void CheckCandidates(List<Document> current)
         {
@@ -209,19 +246,22 @@ namespace MasterPptHelper
             if(current.Count==1 && current[0].Candidate)return;
             // Recheck the show even if no file was opened, closed or renamed.
             if(current.Count>1) {
-                dynamic windows=app.SlideShowWindows;
-                int count=windows.Count;
+                dynamic windows=Discovery.Call<object>("Application.SlideShowWindows",()=>app.SlideShowWindows);
+                int count=Discovery.Call<int>("SlideShowWindows.Count",()=>windows.Count);
                 for(int i=1;i<=count;i++) {
-                    object owner=windows[i].Presentation;
+                    dynamic window=Discovery.Call<object>("SlideShowWindows.Item",()=>windows[i],i,count);
+                    object owner=Discovery.Call<object>("SlideShowWindow.Presentation",()=>window.Presentation,i,count);
                     foreach(var item in current)
                         if(Same(owner,docs[item.Key])) {item.InShow=true;break;}
                 }
             }
-            foreach(var item in current) {
+            for(int i=0;i<current.Count;i++) {
+                var item=current[i];
                 dynamic source=docs[item.Key];
                 try {
-                    int size=source.Slides.Count;
-                    bool clean=(int)source.Saved==-1;
+                    dynamic slides=Discovery.Call<object>("Presentation.Slides",()=>source.Slides,i+1,current.Count);
+                    int size=Discovery.Call<int>("Slides.Count",()=>slides.Count,i+1,current.Count);
+                    bool clean=Discovery.Call<int>("Presentation.Saved",()=>(int)source.Saved,i+1,current.Count)==-1;
                     PresentationProbe probe;
                     if(!probes.TryGetValue(item.Key,out probe) || !probe.Current(item.Path,size,clean))
                         probes[item.Key]=probe=new PresentationProbe(item.Path,size,clean);
@@ -253,6 +293,7 @@ namespace MasterPptHelper
         }
         void PublishDocs(List<Document> current)
         {
+            if(Discovery.Active)Discovery.Documents(current.Count);
             var next=current.ToDictionary(p=>p.Key);
             foreach(var key in docs.Keys.Where(k=>!next.ContainsKey(k)).ToList()) {
                 docs.Remove(key);probes.Remove(key);
@@ -260,6 +301,7 @@ namespace MasterPptHelper
             if(selected!=0 && !next.ContainsKey(selected)) Clear();
             bool renamed=selected!=0 && labels.ContainsKey(selected) && next[selected].Path!=labels[selected].Path;
             CheckCandidates(current);
+            if(current.Count>0 && !checking && Discovery.Active)Discovery.Dispose();
             labels=next;
             string signature=string.Join("\n",current.Select(x=>x.Key+"|"+x.Path+"|"+x.Name+"|"+x.InShow+"|"+x.Checking+"|"+x.Match));
             if(lastList!=signature) {
@@ -283,7 +325,7 @@ namespace MasterPptHelper
             cancelRead.Dispose();
             cancelRead=null;pendingRead=null;
         }
-        void Load()
+        void Load(StartupPreview preview=null)
         {
             CancelRead();
             int key=selected;
@@ -292,16 +334,16 @@ namespace MasterPptHelper
             Status("loading");
             order=null;sorting=false;nextLive=DateTime.MinValue;
             startingRead=true;
-            StartRead();
+            StartRead(preview);
         }
-        void StartRead()
+        void StartRead(StartupPreview preview=null)
         {
             // Reading Saved can block while PowerPoint initializes the deck.
             // Start the ZIP reader first. Retry only the rejected Office call.
             if(pendingRead==null) {
                 load.Operation="FullName";
                 string file=doc.FullName;
-                BeginFileRead(file);
+                BeginFileRead(file,preview);
             }
             load.Operation="Saved";
             saved=(int)doc.Saved==-1;
@@ -309,7 +351,7 @@ namespace MasterPptHelper
             load.Operation="waiting-file";
             startingRead=false;
         }
-        void BeginFileRead(string file)
+        void BeginFileRead(string file,StartupPreview preview)
         {
             var trace=load;
             trace.Step("file");
@@ -320,6 +362,10 @@ namespace MasterPptHelper
             pendingRead=Task.Run(delegate {
                 try {
                     if(Path.IsPathRooted(file) && File.Exists(file)) {
+                        if(preview!=null && preview.Current(file)) {
+                            trace.Step("preload reused"," count="+preview.Pages.Count);
+                            return preview.Pages;
+                        }
                         var result=readFile(file,token);
                         trace.Step("file complete"," count="+result.Count+" pending="+result.Count(s=>s.Pending));
                         return result;
@@ -533,6 +579,12 @@ namespace MasterPptHelper
         }
         void Execute(Request c)
         {
+            // A black-screen restore can be requested before the first layout.
+            // Resolve the version only for a same-slide restore, then recheck
+            // the session and expiry after any wait on PowerPoint.
+            if(c.Kind==ActionKind.Resume && c.Id==c.FromId && !c.Expired && !TryReadVersion()) {
+                Report("failed");return;
+            }
             var now=ReadShow();
             PublishShow(now);
             if(c.Session!=now.Session || c.Expired) {Report("stale");return;}
@@ -626,6 +678,8 @@ namespace MasterPptHelper
             }
             if(pendingRead!=null)return;
             if(sorting) { ReadOrder();return; }
+            if(cachedVersion==null && layout!=null && !layout.Active && time>=nextVersion)
+                TryReadVersion();
             if(time>=nextEdit && (!saved || !localLoaded)) {
                 int index=EditingSlide();
                 if(index!=edit && edit>0) urgent.Enqueue(edit);

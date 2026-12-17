@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -30,6 +32,10 @@ namespace MasterPptHelper
         bool scrollPaused;
         readonly DispatcherTimer resize,toast,progressTimer;
         LoadTrace progress;
+        DiscoveryTrace discovery;
+        CancellationTokenSource preload;
+        StartupPreview early;
+        string discoveryHint;
         bool rendering,listing,wasConnected,settingDocs,composing,saving;
         int tab,setIndex=-1,columns=5;
         string status="ready",toastText="";
@@ -71,7 +77,12 @@ namespace MasterPptHelper
             toast.Tick+=delegate {ClearMessage();Footer();};
             progressTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
             progressTimer.Tick+=delegate {
-                if(progress==null || !progress.Active) {StopProgress();return;}
+                if(discovery!=null) {
+                    if(discovery.Hint(En)!=discoveryHint)UpdateStatus();
+                    if(!discovery.Active)StopProgress();
+                    return;
+                }
+                if(progress==null || !progress.Active) {StopProgress();UpdateStatus();return;}
                 if(WaitingForSlides)Txt("EmptyDetail").Text=LoadingHint();
                 else Footer();
             };
@@ -102,6 +113,12 @@ namespace MasterPptHelper
                 bridge.Changed+=ApplyChange;
                 bridge.Playback+=ShowPlayback;
                 bridge.Notice+=Notify;
+                bridge.VersionKnown+=value=>{
+                    foreach(var item in docs.Items.OfType<Document>())item.Version=value;
+                    Footer();
+                };
+                TrackDiscovery(bridge.Discovery);
+                StartPreload();
             }
             docs.SelectionChanged+=delegate {if(!settingDocs) Select(docs.SelectedItem as Document);};
             language.SelectionChanged+=delegate {
@@ -113,7 +130,7 @@ namespace MasterPptHelper
             docs.DropDownClosed+=delegate {FocusBoard();};
             language.DropDownClosed+=delegate {FocusBoard();};
             Window.Closed+=delegate {
-                resize.Stop();toast.Stop();StopProgress();
+                resize.Stop();toast.Stop();StopProgress();StopPreload();
                 if(bridge!=null)bridge.Dispose();
             };
             Window.Deactivated+=delegate {if(Model.Digits!=""){Model.Digits="";UpdateStatus();}};
@@ -160,35 +177,80 @@ namespace MasterPptHelper
                 "Choose the lyric language for the operator view.\nThis does not change the PowerPoint slide show.");
             Get<GridSplitter>("SidebarSplitter").ToolTip=T("드래그로 사이드바 너비 조절 · 더블클릭으로 기본 너비 복원",
                 "Drag to resize the sidebar. Double-click to restore the default width.");
-            Txt("PickHint").Text=T("열린 PowerPoint 문서 선택","Select an open PowerPoint file");
         }
 
+        void StartPreload()
+        {
+            preload=new CancellationTokenSource();
+            var token=preload.Token;
+            Task.Run(()=>StartupPreview.Watch(token,preview=>{
+                if(!token.IsCancellationRequested)Window.Dispatcher.BeginInvoke(new Action(()=>{
+                    if(!token.IsCancellationRequested && discovery!=null && discovery.Active)ShowEarly(preview);
+                }));
+            }));
+        }
+        void StopPreload()
+        {
+            if(preload==null)return;
+            preload.Cancel();preload.Dispose();preload=null;
+        }
+        internal void ShowEarly(StartupPreview preview)
+        {
+            if(wasConnected || Model.Target!=null || docs.Items.Count!=0)return;
+            early=preview;
+            if(preview==null) {
+                Model.Reset(null);search.Clear();setIndex=-1;
+                LoadLog.Startup("preload discarded");
+            } else {
+                Model.Replace(new Deck(preview.Pages),true);
+                Window.Dispatcher.BeginInvoke(new Action(()=>{
+                    if(early==preview)LoadLog.Startup("preload UI ready count="+preview.Pages.Count);
+                }),DispatcherPriority.Loaded);
+            }
+            Render();
+        }
         internal void ShowDocuments(List<Document> list)
         {
             var selected=Model.Target==null ? null : list.FirstOrDefault(p=>p.Key==Model.Target.Key);
             if(!wasConnected && selected==null) selected=Document.AutoPick(list);
+            if(list.Count>0)StopPreload();
+            if(early!=null && Model.Target==null && list.Count>0 &&
+               (selected==null || !early.Matches(selected.Path)))ShowEarly(null);
             settingDocs=true;
             docs.ItemsSource=list;docs.SelectedItem=selected;
             docs.IsEnabled=list.Count>0 && !Model.Live.On;
             docs.ToolTip=selected==null ? null : selected.Path;
             settingDocs=false;
-            if(Model.Target!=null && selected!=null && Model.Target.Key==selected.Key) Model.Target=selected;
+            if(Model.Target!=null && selected!=null && Model.Target.Key==selected.Key &&
+                (early==null || early.Matches(selected.Path))) Model.Target=selected;
             else if(selected!=null || Model.Target!=null) Select(selected);
             else UpdateStatus();
         }
         internal void Select(Document target)
         {
-            StopProgress();
+            StopProgress();StopPreload();
             wasConnected|=target!=null;
-            Model.Reset(target);
+            if(target!=null && early!=null && early.Matches(target.Path)) {
+                Model.Target=target;
+                Model.Digits="";
+            } else {
+                early=null;
+                Model.Reset(target);
+                search.Clear();setIndex=-1;
+            }
             scrollPaused=false;
             status=target==null?"offline":"loading";
             docs.ToolTip=target==null?null:target.Path;
-            search.Clear();setIndex=-1;ClearMessage();
-            Render();
-            if(bridge!=null)bridge.Select(target==null?0:target.Key);
+            ClearMessage();
+            if(early==null)Render();else UpdateStatus();
+            if(bridge!=null)bridge.SelectWithPreview(target==null?0:target.Key,early);
         }
         bool Current(int key) {return Model.Target!=null && Model.Target.Key==key;}
+        internal void TrackDiscovery(DiscoveryTrace trace)
+        {
+            discovery=trace;
+            progressTimer.Start();
+        }
         internal void ShowLoading(int key,LoadTrace trace)
         {
             if(!Current(key) || !trace.Active)return;
@@ -200,20 +262,30 @@ namespace MasterPptHelper
         void StopProgress()
         {
             progressTimer.Stop();
+            discovery=null;discoveryHint=null;
             progress=null;
         }
         internal void ShowPreview(int key,List<Slide> pages)
         {
-            if(!Current(key) || progress==null || Model.Deck.Slides.Count!=0)return;
+            if(!Current(key) || progress==null || (early==null && Model.Deck.Slides.Count!=0))return;
+            early=null;
             Model.Replace(new Deck(pages),true);
             Render();
         }
         internal void LoadPages(int key,List<Slide> pages)
         {
             if(!Current(key))return;
+            bool reuse=early!=null && early.Pages.SequenceEqual(pages);
+            early=null;
             StopProgress();
             if(status=="loading") status=pages.Any(s=>s.Pending)?"sync":"ready";
-            Model.Replace(new Deck(pages));Render();
+            if(reuse) {
+                // Preserve the operator's scroll position and search results.
+                Model.Replace(Model.Deck);
+                UpdateNavigation();UpdateStatus();
+            } else {
+                Model.Replace(new Deck(pages));Render();
+            }
         }
         internal void ApplyChange(int key,Slide s)
         {
@@ -301,7 +373,18 @@ namespace MasterPptHelper
         void Footer()
         {
             var l=Model.Live;
+            Visible("ConnectionSpinner",early!=null || discoveryHint!=null || progress!=null || WaitingForSlides);
             Txt("Help").Foreground=Color(toastText!=""?"#FFD38F":"#AAB9CB");
+            if(early!=null) {
+                Txt("Help").Text=T("저장본 미리보기   ·   검색 가능   ·   쇼 제어 대기","Saved preview   ·   Search available   ·   Show controls locked");
+                Txt("Connection").Text=discoveryHint??(progress!=null?progress.Hint(En):T("문서 확인 중","Checking presentation"));
+                return;
+            }
+            if(discoveryHint!=null) {
+                Txt("Help").Text=toastText;
+                Txt("Connection").Text=T("문서 확인 중","Checking presentations");
+                return;
+            }
             Txt("Help").Text=toastText!=""?toastText:
                 WaitingForSlides?LoadingShortcuts():
                 T("← →  이전·다음      B  블랙      숫자 + Enter  이동      Ctrl+F  검색      ","← →  Navigate      B  Black      Number + Enter  Go      Ctrl+F  Search      ")+
@@ -315,7 +398,7 @@ namespace MasterPptHelper
                 return;
             }
             Txt("Connection").Text=Model.Target==null?T("연결 대기","Disconnected"):
-                "PowerPoint "+Model.Target.Version+"   ·   "+state+
+                "PowerPoint"+(string.IsNullOrEmpty(Model.Target.Version)?"":" "+Model.Target.Version)+"   ·   "+state+
                 (WaitingForSlides?"":"   ·   "+Model.Deck.Slides.Count+T("장"," slides"));
         }
 
@@ -381,35 +464,44 @@ namespace MasterPptHelper
             var m=Model;var deck=m.Deck;var s=m.FocusSong;var live=m.Live;
             bool has=deck.Slides.Count>0,known=s!=null && s.Known;
             bool loaded=m.Target!=null;
+            Txt("PickHint").Text=early!=null?Path.GetFileName(early.FileName):T("열린 PowerPoint 문서 선택","Select an open PowerPoint file");
             Visible("PickHint",!loaded);Visible("Empty",!has);
             docs.IsEnabled=docs.Items.Count>0 && !live.On;
             bool loading=WaitingForSlides;
+            discoveryHint=discovery!=null && !loaded ? discovery.Hint(En) : null;
+            bool finding=discoveryHint!=null;
+            bool checking=!loaded && !wasConnected && docs.Items.OfType<Document>().Any(p=>p.Checking);
+            Visible("DiscoveryBar",finding);
+            Visible("EmptySpinner",!has && (finding || checking || loading));
+            Visible("LiveSpinner",early!=null);
             if(!has) {
                 var items=docs.Items.OfType<Document>();
                 bool initial=!loaded && !wasConnected && docs.Items.Count>0;
-                bool checking=initial && items.Any(p=>p.Checking);
                 bool missing=initial && !checking && !items.Any(p=>p.Candidate);
-                Txt("EmptyTitle").Text=loading?T("가사를 불러오는 중입니다","Loading slides"):
+                Txt("EmptyTitle").Text=finding?T("PowerPoint 문서를 확인하고 있습니다","Checking PowerPoint presentations"):
+                    loading?T("가사를 불러오는 중입니다","Loading slides"):
                     loaded?T("표시할 슬라이드가 없습니다","No slides to display"):
                     checking?T("MasterPPT를 확인하고 있습니다","Checking open presentations"):
                     missing?T("MasterPPT를 찾지 못했습니다","No MasterPPT found"):
                     initial?T("자동 선택 후보가 여러 개입니다","Multiple presentations match"):
                     docs.Items.Count>0?T("대상 문서를 선택하세요","Choose a presentation"):
                     T("PowerPoint에서 문서를 열어 주세요","Open a presentation in PowerPoint");
-                Txt("EmptyDetail").Text=loading?LoadingHint():
+                Txt("EmptyDetail").Text=finding?discoveryHint:loading?LoadingHint():
                     loaded?T("PowerPoint 문서 상태를 확인하고 새로 고침하세요.","Check the presentation and refresh."):
                     missing?T("MasterPPT 또는 언어별 가사 자리표시자가 있는 PPT를 열어 주세요.\n일반 PPT도 위 목록에서 직접 선택할 수 있습니다.",
                         "Open a MasterPPT or a presentation with language placeholders.\nYou can also select a regular presentation from the list above."):
                     docs.Items.Count>0?T("위 목록에서 사용할 문서를 직접 선택할 수 있습니다.","Select a presentation from the list above."):
                     T("열린 문서가 위 목록에 나타납니다.","Open presentations appear in the list above.");
-                Visible("Retry",!loading && !checking);
+                Visible("Retry",!finding && !loading && !checking);
             }
-            Btn("StartStop").IsEnabled=loaded && (has || live.On);
+            Btn("StartStop").IsEnabled=early==null && loaded && (has || live.On);
+            Visible("StartSpinner",!live.On && !Btn("StartStop").IsEnabled &&
+                (finding || checking || loading || early!=null));
             ButtonText("StartStop",live.On?T("쇼 종료   Esc","End show   Esc"):T("쇼 시작   F5","Start show   F5"));
             Btn("StartStop").Background=Color(live.On?"#432A33":"#61E3B5");
             Btn("StartStop").Foreground=Color(live.On?"#FFBFBE":"#0A2620");
             Btn("StartStop").BorderBrush=Color(live.On?"#774554":"#61E3B5");
-            Btn("Black").IsEnabled=live.On;
+            Btn("Black").IsEnabled=early==null && live.On;
             ButtonText("Black",live.Black?T("블랙 해제   B","Restore   B"):T("블랙   B","Black   B"));
             Btn("Black").Background=Color(live.Black?"#F9CB83":"#06090F");
             Btn("Black").Foreground=Color(live.Black?"#241909":"#F3F6FC");
@@ -439,7 +531,14 @@ namespace MasterPptHelper
             Txt("LiveDetail").ToolTip=Txt("LiveDetail").Text;
             Visible("LiveDetail",Txt("LiveDetail").Text!="");
             Visible("Add",deck.Songs.Any(x=>x.Known));
-            Btn("Add").IsEnabled=known;
+            Btn("Add").IsEnabled=early==null && known;
+            if(early!=null) {
+                Txt("LiveText").Text=T("저장본 미리보기","Saved preview");
+                Txt("LiveDetail").Text=T("PowerPoint 확인 중","Verifying PowerPoint");
+                Txt("LiveDetail").ToolTip=Txt("LiveDetail").Text;
+                Visible("LiveDetail",true);
+                Btn("Prev").IsEnabled=Btn("Next").IsEnabled=!live.On;
+            }
             Visible("First",known && s.FirstLyric>0);
             Visible("Opening",known && deck.At(s.Start).Blank);
             UpdateParts();

@@ -84,6 +84,201 @@ namespace MasterPptHelper
                 Await(()=>count==1,"startup reconnects without a manual refresh",1100);
             }
         }
+        internal sealed class SlowDocument
+        {
+            public ManualResetEventSlim Release;
+            public string Name {get {return "Private-MasterPPT.pptx";}}
+            public string FullName {
+                get {
+                    if(!Release.Wait(20000))throw new TimeoutException();
+                    return @"D:\private-folder\"+Name;
+                }
+            }
+        }
+        static bool Spinners(MainWindow v,params string[] visible)
+        {
+            return new[]{"Start","Empty","Live","Connection"}.All(name=>
+                ((UIElement)v.Window.FindName(name+"Spinner")).Visibility==
+                    (visible.Contains(name)?Visibility.Visible:Visibility.Collapsed));
+        }
+        static bool DiscoveryProgress()
+        {
+            var log=new System.Collections.Concurrent.ConcurrentQueue<string>();
+            using(var release=new ManualResetEventSlim()) {
+                var host=new SelectionHost {Presentations=new OneBased(new SlowDocument{Release=release})};
+                var v=new MainWindow(new Preferences(),false);
+                using(var bridge=new PowerPointBridge(v.Window.Dispatcher,()=>host,null,log.Enqueue)) {
+                    try {
+                        v.TrackDiscovery(bridge.Discovery);
+                        bridge.Documents+=v.ShowDocuments;
+                        var detail=(TextBlock)v.Window.FindName("EmptyDetail");
+                        var bar=(ProgressBar)v.Window.FindName("DiscoveryBar");
+                        Await(()=>detail.Text.Contains("파일 경로 확인 중") && detail.Text.Contains("1 / 1"),
+                            "identify blocked FullName before document list arrives");
+                        Check(bar.Visibility==Visibility.Visible && ((Button)v.Window.FindName("Retry")).Visibility==Visibility.Collapsed,
+                            "show discovery progress without premature reconnect warning");
+                        Check(Spinners(v,"Start","Empty","Connection"),"show discovery spinners");
+                        Await(()=>log.Any(x=>x.Contains("Presentation.FullName") && x.Contains("waiting elapsedMs=")) &&
+                            !detail.Text.EndsWith(" 0초"),"independent discovery heartbeat and elapsed time");
+                        Render(v,"discovery-ko",853,392);
+                        Click(v,"UiLang");
+                        Check(detail.Text.Contains("Reading file path") && detail.Text.Contains("1 / 1") &&
+                            Spinners(v,"Start","Empty","Connection"),"localize discovery during blocked call");
+                        Render(v,"discovery-en",1000,540);
+                        release.Set();
+                        Await(()=>v.Model.Target!=null && !bridge.Discovery.Active,"finish discovery and select document");
+                        Check(bar.Visibility==Visibility.Collapsed && !detail.Text.Contains("Reading file path"),
+                            "clear discovery progress on selection");
+                        Check(!log.Any(x=>x.Contains("Application.Version")),"no version query during discovery");
+                        foreach(string name in new[]{"GetActiveObject","Application.Presentations",
+                            "Presentations.Count","Presentations.Item","Presentation.Name","Presentation.FullName"}) {
+                            var calls=log.Where(x=>x.Contains("operation="+name+" ")).ToList();
+                            Check(calls.First().EndsWith("begin") && calls.Last().Contains("end durationMs="),
+                                "separate timing for "+name);
+                        }
+                        return !log.Any(x=>x.Contains("Private-MasterPPT") || x.Contains("private-folder"));
+                    } finally {release.Set();v.Window.Close();}
+                }
+            }
+        }
+        static bool StartupCards()
+        {
+            string file=typeof(Tests).Assembly.Location;
+            string path=@"C:\one\예배 MasterPPT.pptx";
+            string other=@"D:\two\예배 MasterPPT.pptx";
+            string caption="예배 MasterPPT.pptx - PowerPoint";
+            Check(string.Equals(StartupPreview.Candidate(caption,new[]{path,path.ToUpperInvariant()}),path,StringComparison.OrdinalIgnoreCase) &&
+                StartupPreview.Candidate("예배 MasterPPT - PowerPoint",new[]{path})==path,"match window name with or without extension");
+            Check(StartupPreview.Candidate(null,new[]{path})==null &&
+                StartupPreview.Candidate(caption,new[]{path,other})==null &&
+                StartupPreview.Candidate("예배 MasterPPT - next.pptx - PowerPoint",new[]{path})==null &&
+                StartupPreview.Candidate("Other MasterPPT.pptx - PowerPoint",new[]{path})==null &&
+                StartupPreview.Candidate(caption,new[]{@"\\server\share\예배 MasterPPT.pptx"})==null,
+                "require a unique local presentation matching the open window");
+            var pages=new List<Slide>{SampleSlide(1),SampleSlide(2)};
+            string copy=Path.Combine(work,"test-preview-change.dat");
+            File.WriteAllText(copy,"a");
+            var changed=new StartupPreview(new FileInfo(copy),pages);
+            File.AppendAllText(copy,"b");
+            Check(!changed.Current(copy),"reject changed file");
+            var preview=new StartupPreview(new FileInfo(file),pages);
+            var target=new Document{Key=1,Name="MasterPPT.pptx",Path=file};
+            var v=new MainWindow(new Preferences(),false);
+            try {
+                Check(Spinners(v),"no spinner on idle disabled buttons");
+                v.ShowEarly(preview);
+                Check(Spinners(v,"Start","Live","Connection"),"checking preview locks F5 and shows spinners");
+                var start=(Button)v.Window.FindName("StartStop");
+                var search=(TextBox)v.Window.FindName("Search");
+                Check(v.Model.Target==null && !start.IsEnabled && v.Model.Make(ActionKind.Start)==null &&
+                    ((ListBox)v.Window.FindName("Board")).Items.Count>0,"cards before discovery with control locked");
+                Render(v,"early-preview",960,540);
+                search.Text="한글";Click(v,"SearchGo");
+                v.Choose(pages[1]);
+                v.ShowDocuments(new List<Document>{target});
+                Check(!start.IsEnabled && Spinners(v,"Start","Live","Connection") && v.Model.FocusNumber==2 && v.Model.Query=="한글","keep preview and search while verifying");
+                v.LoadPages(1,pages);
+                Check(start.IsEnabled && Spinners(v) && v.Model.FocusNumber==2 && search.Text=="한글" && !v.Model.Previewing,
+                    "unlock after confirmation without losing search or focus");
+                v.ShowEarly(null);
+                Check(v.Model.Deck.Slides.Count==2,"ignore late preview callback");
+            } finally {v.Window.Close();}
+            v=new MainWindow(new Preferences(),false);
+            try {
+                v.ShowEarly(preview);
+                v.ShowDocuments(new List<Document>{new Document{Key=2,Name=target.Name,Path=other}});
+                Check(v.Model.Target.Key==2 && v.Model.Deck.Slides.Count==0 && !v.Model.Previewing,
+                    "discard mismatched startup file even for same name");
+            } finally {v.Window.Close();}
+            var doc=new {Name=target.Name,FullName=file,Saved=-1,Slides=new OneBased(new {SlideID=301},new {SlideID=302})};
+            var host=new {Version="16.0",Presentations=new OneBased(doc),SlideShowWindows=new OneBased()};
+            int reads=0,loads=0,key=0;
+            using(var bridge=new PowerPointBridge(System.Windows.Threading.Dispatcher.CurrentDispatcher,()=>host,
+                (p,t)=>{Interlocked.Increment(ref reads);return pages;})) {
+                bridge.Documents+=items=>key=items[0].Key;
+                bridge.Loaded+=(k,slides)=>loads++;
+                Await(()=>key>0,"discover preloaded file");
+                bridge.SelectWithPreview(key,preview);
+                Await(()=>loads==1,"promote matching saved copy");
+                Check(reads==0,"avoid duplicate ZIP read");
+                bridge.SelectWithPreview(key,new StartupPreview(new FileInfo(Path.Combine(work,"early-preview.png")),pages));
+                Await(()=>loads==2,"reject unrelated preload");
+                Check(reads==1,"read actual file when paths differ");
+                bridge.Refresh();
+                Await(()=>loads==3,"refresh reads file again");
+                return reads==2;
+            }
+        }
+        internal sealed class VersionHost
+        {
+            public string Value;
+            public int Reads;
+            public volatile bool Disconnected;
+            public ManualResetEventSlim Release;
+            public OneBased Files;
+            public OneBased Presentations {
+                get {
+                    if(Disconnected)throw new COMException("disconnected",unchecked((int)0x80010108));
+                    return Files;
+                }
+            }
+            public OneBased SlideShowWindows {get {return new OneBased();}}
+            public string Version {
+                get {
+                    Interlocked.Increment(ref Reads);
+                    if(Release!=null && !Release.Wait(5000))throw new TimeoutException();
+                    return Value;
+                }
+            }
+        }
+        static bool DeferredVersion()
+        {
+            var file=typeof(Tests).Assembly.Location;
+            var a=new {Name="MasterPPT.pptx",FullName=file,Saved=-1,Slides=new OneBased(new {SlideID=301})};
+            var b=new {Name="B.pptx",FullName=file,Saved=-1,Slides=a.Slides};
+            var log=new System.Collections.Concurrent.ConcurrentQueue<string>();
+            using(var release=new ManualResetEventSlim()) {
+                var first=new VersionHost{Value="16.0",Files=new OneBased(a),Release=release};
+                var second=new VersionHost{Value="14.0",Files=new OneBased(b)};
+                int connections=0,loads=0;
+                var docs=new List<Document>();
+                var versions=new List<string>();
+                LoadTrace trace=null;
+                using(var bridge=new PowerPointBridge(System.Windows.Threading.Dispatcher.CurrentDispatcher,
+                    ()=>++connections==1?first:second,(path,token)=>new List<Slide>{SampleSlide(1)},log.Enqueue)) {
+                    try {
+                        bridge.Documents+=items=>docs=items;
+                        bridge.Loading+=(key,t)=>trace=t;
+                        bridge.Loaded+=(key,pages)=>loads++;
+                        bridge.VersionKnown+=versions.Add;
+                        Await(()=>docs.Count==1,"list arrives without version");
+                        Check(first.Reads==0 && string.IsNullOrEmpty(docs[0].Version),"no eager version");
+                        bridge.Select(docs[0].Key);
+                        Await(()=>Volatile.Read(ref first.Reads)==1,"deferred version starts");
+                        Check(loads==1 && !trace.Active && versions.Count==0,"layout complete while version getter blocked");
+                        release.Set();
+                        Await(()=>versions.SequenceEqual(new[]{"16.0"}),"publish deferred version");
+                        first.Files=new OneBased(a,b);
+                        bridge.Refresh();
+                        Await(()=>loads==2 && docs.Count==2 && docs.All(d=>d.Version=="16.0"),"cached version on refreshed list");
+                        bridge.Select(docs[1].Key);
+                        Await(()=>loads==3 && !trace.Active,"same application, new document");
+                        Pump(200);
+                        Check(first.Reads==1,"refresh and selection reuse version");
+                        first.Disconnected=true;
+                        bridge.Refresh();bridge.Refresh();
+                        Await(()=>docs.Count==0,"old connection released");
+                        bridge.Refresh();
+                        Await(()=>docs.Count==1 && docs[0].Name==b.Name,"new PowerPoint instance");
+                        Check(string.IsNullOrEmpty(docs[0].Version) && second.Reads==0,"no cached version from old instance");
+                        bridge.Select(docs[0].Key);
+                        Await(()=>versions.SequenceEqual(new[]{"16.0","14.0"}),"read replacement version");
+                        return first.Reads==1 && second.Reads==1 &&
+                            log.Count(x=>x.Contains("Application.Version end durationMs="))==2;
+                    } finally {release.Set();}
+                }
+            }
+        }
         internal sealed class LoadingShow
         {
             public SelectionHost Host;
@@ -136,6 +331,7 @@ namespace MasterPptHelper
                         "file progress alongside live controls");
                     Check(m.Deck.Slides.Count==0 && enabled("Prev") && enabled("Next") &&
                         enabled("Black") && enabled("StartStop") && !enabled("SearchGo"),"live controls without cards");
+                    Check(Spinners(v,"Empty","Connection"),"no spinner on active end show button");
                     Check(!((TextBlock)v.Window.FindName("Connection")).Text.Contains("0장") &&
                         ((Button)v.Window.FindName("Retry")).Visibility==Visibility.Collapsed,"no empty-deck warning during load");
                     bridge.Command(m.Step(1));Await(()=>m.Live.Index==2,"next while reading");
@@ -261,6 +457,7 @@ namespace MasterPptHelper
                 var detail=(TextBlock)v.Window.FindName("EmptyDetail");
                 Await(()=>detail.Text.Contains("슬라이드 순서 확인 중") && detail.Text.Contains("1250 / 1975"),
                     "timer reports completed IDs without further Office calls");
+                Check(Spinners(v,"Start","Empty","Connection"),"spinners during slide order check");
                 Click(v,"UiLang");
                 Check(detail.Text.Contains("Checking slide order") && detail.Text.Contains("1250 / 1975"),"localize active load");
                 Await(()=>lines.Any(s=>s.Contains("waiting phase=order operation=SlideID slides=1250/1975")) &&
@@ -271,7 +468,7 @@ namespace MasterPptHelper
                 v.LoadPages(1,new List<Slide>{SampleSlide(1)});
                 v.ShowLoading(1,trace);
                 Check(((TextBlock)v.Window.FindName("Connection")).Text.Contains("Checking sections") &&
-                    ((Button)v.Window.FindName("SearchGo")).IsEnabled,"refresh progress keeps existing cards");
+                    ((Button)v.Window.FindName("SearchGo")).IsEnabled && Spinners(v,"Connection"),"refresh progress keeps existing cards");
                 v.Select(new Document{Key=2,Name="other.pptx"});
                 v.ShowLoading(1,trace);
                 Check(!detail.Text.Contains("Checking sections"),"old document progress ignored");
@@ -397,6 +594,9 @@ namespace MasterPptHelper
                 OfficeReader.IsBusy(new COMException("",unchecked((int)0x8001010A))) &&
                 !OfficeReader.IsBusy(new COMException("",unchecked((int)0x80070005))));
             Edge("application starts later",()=>{LateOffice();return true;});
+            Edge("first discovery timing, privacy and responsive UI",DiscoveryProgress);
+            Edge("preload before PowerPoint discovery and verify before control",StartupCards);
+            Edge("defer and cache version per Office connection",DeferredVersion);
             Edge("control a running show during initial file read",LiveDuringLoad);
             Edge("load progress, heartbeat, errors and cancellation",LoadProgress);
             Edge("retry an initial PowerPoint busy response",RetryLoad);

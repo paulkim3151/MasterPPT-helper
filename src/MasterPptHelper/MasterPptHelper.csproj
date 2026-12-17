@@ -33,6 +33,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Commands.cs" />
+    <Compile Include="DiscoveryTrace.cs" />
     <Compile Include="LoadTrace.cs" />
     <Compile Include="LyricFont.cs" />
     <Compile Include="MainWindow.cs" />
@@ -43,6 +44,7 @@
     <Compile Include="PresentationProbe.cs" />
     <Compile Include="PptxReader.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="StartupPreview.cs" />
     <Compile Include="ViewData.cs" />
     <EmbeddedResource Include="Window.xaml"><LogicalName>Window.xaml</LogicalName></EmbeddedResource>
     <None Include="Helper.ico" />

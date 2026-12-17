@@ -7,6 +7,35 @@
  <Window.Resources>
   <SolidColorBrush x:Key="Dim" Color="#AAB9CB"/>
   <SolidColorBrush x:Key="Mint" Color="#5BE4B4"/>
+  <Style x:Key="Spinner" TargetType="Path">
+   <Setter Property="Visibility" Value="Collapsed"/>
+   <Setter Property="IsHitTestVisible" Value="False"/>
+   <Setter Property="Width" Value="14"/>
+   <Setter Property="Height" Value="14"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Margin" Value="0,0,7,0"/>
+   <Setter Property="Stroke" Value="{StaticResource Mint}"/>
+   <Setter Property="StrokeThickness" Value="2"/>
+   <Setter Property="StrokeStartLineCap" Value="Round"/>
+   <Setter Property="StrokeEndLineCap" Value="Round"/>
+   <Setter Property="Data" Value="M8,1 A7,7 0 1 1 1,8"/>
+   <Setter Property="Stretch" Value="Uniform"/>
+   <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+   <Setter Property="RenderTransform"><Setter.Value><RotateTransform/></Setter.Value></Setter>
+   <Style.Triggers>
+    <Trigger Property="IsVisible" Value="True">
+     <Trigger.EnterActions>
+      <BeginStoryboard Name="Spin">
+       <Storyboard>
+        <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                         From="0" To="360" Duration="0:0:0.9" RepeatBehavior="Forever"/>
+       </Storyboard>
+      </BeginStoryboard>
+     </Trigger.EnterActions>
+     <Trigger.ExitActions><RemoveStoryboard BeginStoryboardName="Spin"/></Trigger.ExitActions>
+    </Trigger>
+   </Style.Triggers>
+  </Style>
   <Style TargetType="Button">
    <Setter Property="Background" Value="#243042"/>
    <Setter Property="Foreground" Value="#F2F6FA"/>
@@ -255,7 +284,20 @@
       </DataTemplate>
      </Button.ContentTemplate>
     </Button>
-    <Button x:Name="StartStop" Grid.Column="5" Height="36" MinWidth="137"/>
+    <Grid Grid.Column="5" MinWidth="137" Height="36">
+     <Button x:Name="StartStop">
+      <Button.Style>
+       <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Visibility,ElementName=StartSpinner}" Value="Visible">
+          <Setter Property="Padding" Value="29,0,5,0"/>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </Button.Style>
+     </Button>
+     <Path x:Name="StartSpinner" Style="{StaticResource Spinner}" HorizontalAlignment="Left" Margin="10,0,0,0" Stroke="#ABFFE1"/>
+    </Grid>
    </Grid>
   </Border>
   <Grid Grid.Row="1">
@@ -318,7 +360,10 @@
       <Border x:Name="LiveBox" CornerRadius="7" Background="#1F2A3B" BorderBrush="#334155" BorderThickness="1" Padding="13,5" MinWidth="125" MaxWidth="255" Height="50">
        <StackPanel VerticalAlignment="Center">
         <TextBlock x:Name="LiveText" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis"/>
-        <TextBlock x:Name="LiveDetail" FontSize="12" Foreground="#C2CEDC" TextTrimming="CharacterEllipsis"/>
+        <DockPanel>
+         <Path x:Name="LiveSpinner" Style="{StaticResource Spinner}" Width="11" Height="11" Margin="0,0,5,0"/>
+         <TextBlock x:Name="LiveDetail" FontSize="12" Foreground="#C2CEDC" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
        </StackPanel>
       </Border>
       <Button x:Name="Prev" Width="38" Height="43" Padding="0" Margin="10,0,4,0" FontFamily="Segoe MDL2 Assets" Content="&#xE76B;"/>
@@ -369,7 +414,13 @@
      </ListBox>
      <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,0,80">
       <TextBlock x:Name="EmptyTitle" FontSize="24" TextAlignment="Center" FontWeight="SemiBold"/>
-      <TextBlock x:Name="EmptyDetail" Margin="0,12,0,20" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="445" Foreground="{StaticResource Dim}"/>
+      <ProgressBar x:Name="DiscoveryBar" Width="240" Height="4" Margin="0,18,0,2" Visibility="Collapsed"
+                   IsIndeterminate="{Binding IsVisible,RelativeSource={RelativeSource Self}}"
+                   BorderThickness="0" Background="#2D394C" Foreground="#61E3B5"/>
+      <DockPanel HorizontalAlignment="Center" Margin="0,12,0,20" MaxWidth="445">
+       <Path x:Name="EmptySpinner" Style="{StaticResource Spinner}" VerticalAlignment="Top" Margin="0,1,7,0"/>
+       <TextBlock x:Name="EmptyDetail" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Dim}"/>
+      </DockPanel>
       <Button x:Name="Retry" HorizontalAlignment="Center" Padding="22,10"/>
      </StackPanel>
     </Grid>
@@ -377,7 +428,10 @@
   </Grid>
   <Border Grid.Row="2" Background="#18212F" BorderBrush="#2C384B" BorderThickness="0,1,0,0" Padding="18,0">
    <DockPanel VerticalAlignment="Center">
-    <TextBlock x:Name="Connection" DockPanel.Dock="Right" Foreground="#8FDCC4" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center"/>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
+     <Path x:Name="ConnectionSpinner" Style="{StaticResource Spinner}" Width="12" Height="12"/>
+     <TextBlock x:Name="Connection" Foreground="#8FDCC4" FontSize="13" VerticalAlignment="Center"/>
+    </StackPanel>
     <Border x:Name="CueBox" DockPanel.Dock="Left" Background="#352C22" CornerRadius="6" BorderBrush="#AD844B" BorderThickness="1"
        Padding="12,3" Margin="0,0,18,0" Visibility="Collapsed">
      <DockPanel>
