@@ -15,7 +15,7 @@ namespace MasterPptHelper
             var docs=(ComboBox)v.Window.FindName("Documents");
             Await(()=>docs.Items.OfType<Document>().Count(p=>p.Path==path)==1,"discover unique target");
             docs.SelectedItem=docs.Items.OfType<Document>().Single(p=>p.Path==path);
-            Await(()=>v.Model.Target!=null && v.Model.Target.Path==path && v.Model.Deck.Slides.Count==count,
+            Await(()=>v.Model.Target!=null && v.Model.Target.Path==path && !v.Model.Previewing && v.Model.Deck.Slides.Count==count,
                   "target has "+count+" slides",15000);
         }
         static void ScratchEdges(dynamic app)

@@ -130,6 +130,7 @@ namespace MasterPptHelper
         public readonly Preferences Settings;
         public Document Target;
         public Deck Deck=new Deck(new Slide[0]);
+        public bool Previewing {get;private set;}
         public LiveState Live=new LiveState();
         public int FocusNumber=1;
         bool follow=true;
@@ -187,12 +188,13 @@ namespace MasterPptHelper
         }
         public void Reset(Document target)
         {
-            Target=target; Deck=new Deck(new Slide[0]); Live=new LiveState();
+            Target=target; Deck=new Deck(new Slide[0]); Live=new LiveState();Previewing=false;
             FocusNumber=1; Follow=true; Digits=Query="";lastLyricId=0; ClearCue();
         }
-        public void Replace(Deck deck)
+        public void Replace(Deck deck,bool preview=false)
         {
-            var focus=Deck.At(FocusNumber);
+            var focus=Previewing && Follow && !Live.On ? null : Deck.At(FocusNumber);
+            var previousCue=Deck.Find(CueId);
             var prior=Deck.At(Words.Number(Digits));
             Deck=deck;
             var keep=focus==null?null:deck.Find(focus.Id);
@@ -200,7 +202,9 @@ namespace MasterPptHelper
             var numeric=deck.At(Words.Number(Digits));
             if((prior==null)!=(numeric==null) || (prior!=null && numeric.Id!=prior.Id)) Digits="";
             var cue=deck.Find(CueId);
-            if(cue==null || cueProof!=Proof(cue)) ClearCue();
+            if(cue==null || cueProof!=Proof(cue) ||
+                (Previewing && previousCue!=null && previousCue.Number!=cue.Number)) ClearCue();
+            Previewing=preview;
             TrackPlayback();
         }
         string Proof(Slide s) {
@@ -227,6 +231,13 @@ namespace MasterPptHelper
                 id=focus.Id;
                 number=focus.Number;
             }
+            // Until the live order is known, every preview destination must
+            // match both the saved ID and the number the operator saw.
+            if(Previewing && (kind==ActionKind.Move || (kind==ActionKind.Resume && CueId!=0))) {
+                var target=Deck.Find(id);
+                if(target==null)return null;
+                number=target.Number;
+            }
             return new Request {Kind=kind,Id=id,ExpectedNumber=number,Document=Target.Key,
                 Session=Live.Session,FromId=Live.SlideId};
         }
@@ -247,6 +258,7 @@ namespace MasterPptHelper
         }
         public Request Step(int delta)
         {
+            if(Previewing && Live.Black)return null;
             if(!Live.On || Live.Black) {
                 var cue=Deck.Find(CueId);
                 int from=cue!=null ? cue.Number : Live.On ? Live.Index : FocusNumber;

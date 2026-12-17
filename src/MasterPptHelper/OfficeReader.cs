@@ -10,7 +10,7 @@ namespace MasterPptHelper
         readonly Dictionary<int,Section> sections=new Dictionary<int,Section>();
         readonly Dictionary<string,Dictionary<int,int>> layoutOrders=new Dictionary<string,Dictionary<int,int>>();
 
-        public void RefreshSections(dynamic doc)
+        public void RefreshSections(dynamic doc,LoadTrace trace=null)
         {
             var map=new Dictionary<int,Section>();
             try {
@@ -22,8 +22,8 @@ namespace MasterPptHelper
                     var section=new Section{Key=groups.SectionID(i),Name=Words.Lines((string)groups.Name(i))};
                     for(int n=start;n<start+length;n++) map[n]=section;
                 }
-            } catch(COMException) { return; }
-            catch(Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return; }
+            } catch(COMException ex) { if(trace!=null)trace.Error(ex);return; }
+            catch(Microsoft.CSharp.RuntimeBinder.RuntimeBinderException ex) { if(trace!=null)trace.Error(ex);return; }
             sections.Clear();
             foreach(var pair in map) sections[pair.Key]=pair.Value;
         }

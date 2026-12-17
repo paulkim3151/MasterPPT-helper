@@ -28,7 +28,8 @@ namespace MasterPptHelper
         int[] rowByNumber=new int[1];
         int scrollVersion;
         bool scrollPaused;
-        readonly DispatcherTimer resize,toast;
+        readonly DispatcherTimer resize,toast,progressTimer;
+        LoadTrace progress;
         bool rendering,listing,wasConnected,settingDocs,composing,saving;
         int tab,setIndex=-1,columns=5;
         string status="ready",toastText="";
@@ -68,6 +69,12 @@ namespace MasterPptHelper
             resize.Tick+=delegate {resize.Stop();BuildRows();Scroll();};
             toast=new DispatcherTimer{Interval=TimeSpan.FromSeconds(4)};
             toast.Tick+=delegate {ClearMessage();Footer();};
+            progressTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
+            progressTimer.Tick+=delegate {
+                if(progress==null || !progress.Active) {StopProgress();return;}
+                if(WaitingForSlides)Txt("EmptyDetail").Text=LoadingHint();
+                else Footer();
+            };
             Get<Grid>("Root").SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
                 double width=args.NewSize.Width;
                 bool compact=args.NewSize.Height<520;
@@ -89,6 +96,8 @@ namespace MasterPptHelper
             if(connect) {
                 bridge=new PowerPointBridge(Window.Dispatcher);
                 bridge.Documents+=ShowDocuments;
+                bridge.Loading+=ShowLoading;
+                bridge.Preview+=ShowPreview;
                 bridge.Loaded+=LoadPages;
                 bridge.Changed+=ApplyChange;
                 bridge.Playback+=ShowPlayback;
@@ -104,7 +113,7 @@ namespace MasterPptHelper
             docs.DropDownClosed+=delegate {FocusBoard();};
             language.DropDownClosed+=delegate {FocusBoard();};
             Window.Closed+=delegate {
-                resize.Stop();toast.Stop();
+                resize.Stop();toast.Stop();StopProgress();
                 if(bridge!=null)bridge.Dispose();
             };
             Window.Deactivated+=delegate {if(Model.Digits!=""){Model.Digits="";UpdateStatus();}};
@@ -169,6 +178,7 @@ namespace MasterPptHelper
         }
         internal void Select(Document target)
         {
+            StopProgress();
             wasConnected|=target!=null;
             Model.Reset(target);
             scrollPaused=false;
@@ -179,9 +189,29 @@ namespace MasterPptHelper
             if(bridge!=null)bridge.Select(target==null?0:target.Key);
         }
         bool Current(int key) {return Model.Target!=null && Model.Target.Key==key;}
+        internal void ShowLoading(int key,LoadTrace trace)
+        {
+            if(!Current(key) || !trace.Active)return;
+            progress=trace;
+            status="loading";
+            progressTimer.Start();
+            UpdateStatus();
+        }
+        void StopProgress()
+        {
+            progressTimer.Stop();
+            progress=null;
+        }
+        internal void ShowPreview(int key,List<Slide> pages)
+        {
+            if(!Current(key) || progress==null || Model.Deck.Slides.Count!=0)return;
+            Model.Replace(new Deck(pages),true);
+            Render();
+        }
         internal void LoadPages(int key,List<Slide> pages)
         {
             if(!Current(key))return;
+            StopProgress();
             if(status=="loading") status=pages.Any(s=>s.Pending)?"sync":"ready";
             Model.Replace(new Deck(pages));Render();
         }
@@ -248,16 +278,18 @@ namespace MasterPptHelper
             toast.Start();Footer();
         }
         bool WaitingForSlides {
-            get {return Model.Target!=null && Model.Deck.Slides.Count==0 && (status=="loading" || status=="sync");}
+            get {return Model.Target!=null && Model.Deck.Slides.Count==0 &&
+                (progress!=null || status=="loading" || status=="sync");}
         }
         string LoadingHint()
         {
-            if(!Model.Live.On)return "";
-            return Model.Live.Black
+            string hint=progress==null?"":progress.Hint(En);
+            if(!Model.Live.On)return hint;
+            return (hint==""?"":hint+"\n")+(Model.Live.Black
                 ? T("블랙을 해제하거나 쇼를 종료할 수 있습니다. 가사를 불러오면 다음 장을 예약할 수 있습니다.",
                     "Restore or end the show now. Cue slides once lyrics load.")
                 : T("가사를 불러오는 동안에도 슬라이드 쇼를 제어할 수 있습니다.",
-                    "You can control the slide show while lyrics load.");
+                    "You can control the slide show while lyrics load."));
         }
         string LoadingShortcuts()
         {
@@ -277,6 +309,11 @@ namespace MasterPptHelper
                     l.On?T("Esc  쇼 종료","Esc  End show"):T("F5  쇼 시작","F5  Start show"));
             string state=status=="ready"?T("연결됨","Connected"):status=="loading"?T("불러오는 중","Loading"):
                 status=="sync"?T("동기화 중","Syncing"):status=="busy"?T("응답 대기","Busy"):T("재연결 중","Reconnecting");
+            if(progress!=null && !WaitingForSlides) {
+                // Keep existing cards and controls available during refresh.
+                Txt("Connection").Text=(Model.Previewing?T("저장본 미리보기   ·   ","Saved preview   ·   "):"")+progress.Hint(En);
+                return;
+            }
             Txt("Connection").Text=Model.Target==null?T("연결 대기","Disconnected"):
                 "PowerPoint "+Model.Target.Version+"   ·   "+state+
                 (WaitingForSlides?"":"   ·   "+Model.Deck.Slides.Count+T("장"," slides"));
@@ -377,7 +414,7 @@ namespace MasterPptHelper
             Btn("Black").Background=Color(live.Black?"#F9CB83":"#06090F");
             Btn("Black").Foreground=Color(live.Black?"#241909":"#F3F6FC");
             // In black, arrows cue a specific slide and need the verified order.
-            Btn("Prev").IsEnabled=Btn("Next").IsEnabled=has || (live.On && !live.Black);
+            Btn("Prev").IsEnabled=Btn("Next").IsEnabled=(has && !(Model.Previewing && live.Black)) || (live.On && !live.Black);
             Btn("ReturnLive").IsEnabled=has && live.On && live.SlideId>0;
             Btn("ZoomOut").IsEnabled=has && m.Settings.Columns<10;
             Btn("ZoomIn").IsEnabled=has && m.Settings.Columns>2;

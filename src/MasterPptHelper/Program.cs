@@ -24,6 +24,7 @@ namespace MasterPptHelper
                             TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}});
                 }
             }
+            LoadLog.Startup("start");
             var settings=Preferences.Load();
             try {
                 var app=new Application();
