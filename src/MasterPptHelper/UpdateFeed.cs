@@ -149,8 +149,9 @@ namespace MasterPptHelper
             }
             return best;
         }
-        internal ReleaseInfo Check(bool preview,string skip,string directory,bool download,CancellationToken token)
+        internal ReleaseInfo Check(bool preview,string skip,string directory,CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             string tag=preview?Preview(token):null;
             if(preview && tag==null)return null;
             string prefix=Repo+(preview?"download/v"+tag+"/":"latest/download/");
@@ -169,15 +170,18 @@ namespace MasterPptHelper
                 return null;
             token.ThrowIfCancellationRequested();
             Directory.CreateDirectory(directory);
-            if(download) {
-                byte[] exe=fetch(Repo+"download/v"+info.version+"/"+Asset,info.size,token);
-                token.ThrowIfCancellationRequested();
-                VerifyBytes(info,exe);
-                File.WriteAllBytes(Path.Combine(directory,Asset),exe);
-            }
             File.WriteAllBytes(Path.Combine(directory,"latest.json.sig"),signature);
             File.WriteAllBytes(Path.Combine(directory,"latest.json"),manifest);
             return info;
+        }
+        internal void Download(ReleaseInfo info,string directory,CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            byte[] exe=fetch(Repo+"download/v"+info.version+"/"+Asset,info.size,token);
+            token.ThrowIfCancellationRequested();
+            VerifyBytes(info,exe);
+            token.ThrowIfCancellationRequested();
+            File.WriteAllBytes(Path.Combine(directory,Asset),exe);
         }
         static void VerifyBytes(ReleaseInfo info,byte[] exe)
         {

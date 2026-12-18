@@ -32,6 +32,7 @@ namespace MasterPptHelper
         bool scrollPaused;
         readonly DispatcherTimer resize,toast,progressTimer;
         LoadTrace progress;
+        SyncProgress displayedProgress;
         DiscoveryTrace discovery;
         CancellationTokenSource preload;
         StartupPreview early;
@@ -59,7 +60,7 @@ namespace MasterPptHelper
             b.BorderBrush=Color(chosen?"#307363":"#334157");
         }
 
-        public MainWindow(Preferences settings,bool connect=true)
+        public MainWindow(Preferences settings,bool connect=true,Func<Dispatcher,PowerPointBridge> createBridge=null)
         {
             Model=new OperatorModel(settings);
             using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
@@ -107,7 +108,7 @@ namespace MasterPptHelper
                 else if(args.HeightChanged && !scrollPaused)Scroll();
             };
             if(connect) {
-                bridge=new PowerPointBridge(Window.Dispatcher);
+                bridge=createBridge==null ? new PowerPointBridge(Window.Dispatcher) : createBridge(Window.Dispatcher);
                 bridge.Documents+=ShowDocuments;
                 bridge.Loading+=ShowLoading;
                 bridge.Preview+=ShowPreview;
@@ -120,7 +121,7 @@ namespace MasterPptHelper
                     Footer();
                 };
                 TrackDiscovery(bridge.Discovery);
-                StartPreload();
+                if(createBridge==null)StartPreload();
             }
             docs.SelectionChanged+=delegate {if(!settingDocs) Select(docs.SelectedItem as Document);};
             BindLanguageMenu();
@@ -323,10 +324,10 @@ namespace MasterPptHelper
             var previousSong=Model.LiveSong;
             var previousFocus=Model.FocusSong;
             int focusNumber=Model.FocusNumber, priorSetIndex=setIndex;
-            if(state.On)PauseUpdates();
             if(state.On && !Model.Live.On)ClearMessage();
             if(state.Session!=Model.Live.Session)scrollPaused=false;
             Model.Confirm(state);
+            if(state.On!=previous.On)RefreshUpdates();
             var from=Model.Deck.Find(previous.SlideId);
             var to=Model.Deck.Find(state.SlideId);
             bool step=state.On && previous.Session==state.Session && !previous.Black && !state.Black &&
@@ -406,8 +407,14 @@ namespace MasterPptHelper
                 ? T("B  블랙 해제      Esc  쇼 종료","B  Restore      Esc  End show")
                 : T("← →  이전·다음      B  블랙      Esc  쇼 종료","← →  Navigate      B  Black      Esc  End show");
         }
+        SyncProgress CurrentProgress()
+        {
+            var snapshot=bridge==null ? null : bridge.Progress;
+            return status=="sync" && snapshot!=null && Current(snapshot.Key) ? snapshot : null;
+        }
         void Footer()
         {
+            displayedProgress=CurrentProgress();
             var l=Model.Live;
             Visible("ConnectionSpinner",early!=null || discoveryHint!=null || progress!=null || WaitingForSlides);
             Txt("Help").Foreground=Color(toastText!=""?"#FFD38F":"#AAB9CB");
@@ -434,8 +441,9 @@ namespace MasterPptHelper
                 return;
             }
             Txt("Connection").Text=Model.Target==null?T("연결 대기","Disconnected"):
-                "PowerPoint"+(string.IsNullOrEmpty(Model.Target.Version)?"":" "+Model.Target.Version)+"   ·   "+state+
-                (WaitingForSlides?"":"   ·   "+Model.Deck.Slides.Count+T("장"," slides"));
+                "PowerPoint"+(string.IsNullOrEmpty(Model.Target.Version)?"":" "+Model.Target.Version)+"   ·   "+
+                (displayedProgress!=null ? displayedProgress.Text(En) :
+                    state+(WaitingForSlides?"":"   ·   "+Model.Deck.Slides.Count+T("장"," slides")));
         }
 
         void Render()

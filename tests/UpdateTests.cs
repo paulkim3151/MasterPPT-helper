@@ -6,12 +6,33 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace MasterPptHelper
 {
+    // Use an isolated cache, preferences and transport even with the real WPF timer running.
+    internal sealed partial class MainWindow
+    {
+        internal MainWindow(Func<Dispatcher,PowerPointBridge> factory,UpdateFeed feed,string dir)
+            :this(new Preferences{DisableUpdateChecks=true},true,factory)
+        {
+            settingsPath=Path.Combine(dir,"settings.json");
+            updateDir=dir;
+            createFeed=()=>feed;
+            new WindowInteropHelper(Window).EnsureHandle();
+            updateTimer.Start();
+        }
+        internal Button CheckButton {get {return check;}}
+        internal Button DownloadButton {get {return download;}}
+        internal Button InstallButton {get {return install;}}
+        internal string UpdateHint {get {return updateHint.Text;}}
+        internal ProgressBar SyncBar {get {return syncBar;}}
+    }
+
     internal static partial class Tests
     {
         static void Reject(Action action,string label)
@@ -85,22 +106,25 @@ namespace MasterPptHelper
                     if(url!=UpdateFeed.Repo+"download/v"+version+"/"+UpdateFeed.Asset)throw new Exception("Unexpected download");
                     return exe;
                 });
-                Check(feed.Check(false,null,dir,false,token).ko=="변경 사항" && requests==2,"manifest-only request");
+                Check(feed.Check(false,null,dir,token).ko=="변경 사항" && requests==2,"manifest-only request");
                 Check(feed.CachedInfo(dir,null,false).version==version && !File.Exists(Path.Combine(dir,UpdateFeed.Asset)),
                     "persist signed announcement without automatic download");
-                Check(feed.Check(false,version,dir,true,token)==null && requests==4,"skip without EXE");
-                Check(feed.Check(true,null,dir,true,token).version==version && requests==8,"preview API and pinned download");
+                Check(feed.Check(false,version,dir,token)==null && requests==4,"skip without EXE");
+                var candidate=feed.Check(true,null,dir,token);
+                feed.Download(candidate,dir,token);
+                Check(candidate.version==version && requests==8,"preview API and pinned download");
                 ReleaseInfo info;
                 Check(feed.Load(dir,version,false,out info).SequenceEqual(exe),"verify again before installation");
                 Reject(()=>new UpdateFeed().Verify(manifest,signature),"untrusted signing key");
                 signature[0]^=1;
-                Reject(()=>feed.Check(false,null,dir,true,token),"forged signature");
+                Reject(()=>feed.Check(false,null,dir,token),"forged signature");
                 signature[0]^=1;
+                SyncUpdates(Path.Combine(dir,"sync"),rsa.ToXmlString(false),manifest,signature,exe);
                 exe[0]^=1;
-                Reject(()=>feed.Check(false,null,dir,true,token),"modified download");
+                Reject(()=>feed.Download(candidate,dir,token),"modified download");
                 File.WriteAllBytes(Path.Combine(dir,UpdateFeed.Asset),exe);
                 Reject(()=>feed.Load(dir,version,false,out info),"modified cache");
-                Reject(()=>feed.Check(false,null,dir,true,new CancellationToken(true)),"cancel pending download");
+                Reject(()=>feed.Download(candidate,dir,new CancellationToken(true)),"cancel pending download");
             }
             string target=Path.Combine(dir,"test.exe");
             File.WriteAllText(target,"original");
@@ -120,15 +144,21 @@ namespace MasterPptHelper
                 main.ShowAbout();
                 Pump(150);
                 var dialog=main.Window.OwnedWindows.Cast<Window>().Single();
-                var root=(FrameworkElement)dialog.Content;
-                var image=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);
-                image.Render(root);
-                var encoder=new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(image));
-                using(var output=File.Create(Path.Combine(work,en?"about-en.png":"about-ko.png")))encoder.Save(output);
+                CaptureAbout(dialog,en?"en":"ko");
                 dialog.Close();main.Window.Close();
-                Check(image.PixelHeight>240,"about layout "+(en?"EN":"KO"));
             }
+        }
+        static void CaptureAbout(Window dialog,string name)
+        {
+            var root=(FrameworkElement)dialog.Content;
+            ((ScrollViewer)root).Background=dialog.Background;
+            root.UpdateLayout();
+            var image=new RenderTargetBitmap((int)root.ActualWidth,(int)root.ActualHeight,96,96,PixelFormats.Pbgra32);
+            image.Render(root);
+            var encoder=new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using(var output=File.Create(Path.Combine(work,"about-"+name+".png")))encoder.Save(output);
+            Check(image.PixelHeight>240,"about layout "+name);
         }
         internal sealed class IdleOffice
         {
@@ -136,6 +166,65 @@ namespace MasterPptHelper
             public volatile OneBased Shows=new OneBased();
             public OneBased SlideShowWindows {get {return Shows;}}
             public string Version {get {return "16.0";}}
+        }
+        static void SyncUpdates(string dir,string key,byte[] manifest,byte[] signature,byte[] exe)
+        {
+            int downloads=0,cancelled=0,checks=0;
+            var feed=new UpdateFeed(key,(url,limit,token)=>{
+                if(url.EndsWith(".sig"))return signature;
+                if(url.EndsWith(".json")) {Interlocked.Increment(ref checks);return manifest;}
+                if(Interlocked.Increment(ref downloads)==1 && token.WaitHandle.WaitOne(6000)) {
+                    Interlocked.Increment(ref cancelled);
+                    token.ThrowIfCancellationRequested();
+                }
+                return exe;
+            });
+            var pages=Enumerable.Range(1,24).Select(n=>new {SlideIndex=n,SlideID=300+n,
+                Tags=new OneBased(),Shapes=new OneBased()}).ToArray();
+            var doc=new {Name="MasterPPT.pptx",FullName=typeof(Tests).Assembly.Location,Saved=0,
+                Slides=new OneBased(pages),Windows=new OneBased(),SectionProperties=new OneBased()};
+            var view=new ShowView{State=1,Slide=pages[0]};
+            var live=new OneBased(new {Presentation=doc,View=view});
+            var office=new IdleOffice{Presentations=new OneBased(doc),Shows=live};
+            PowerPointBridge bridge=null;
+            var v=new MainWindow(d=>bridge=new PowerPointBridge(d,()=>office,(path,token)=>
+                pages.Select(p=>new Slide{Id=p.SlideID,Number=p.SlideIndex}).ToList()),feed,dir);
+            try {
+                var footer=(TextBlock)v.Window.FindName("Connection");
+                Await(()=>v.Model.Live.Index==1 && footer.Text.Contains("/24") && footer.Text.Contains("%"),"show before launch, sync progress in footer");
+                Click(v,"About");
+                var dialog=v.Window.OwnedWindows.Cast<Window>().Single();
+                Pump(1100); // Exercise two update timer ticks before any other action.
+                Check(dialog.IsVisible,"About stays open during a running show");
+                view.Slide=pages[1];
+                Await(()=>v.Model.Live.Index==2,"next slide while About is open");
+                Check(dialog.IsVisible,"slide change keeps About open");
+                view.State=3;
+                Await(()=>v.Model.Live.Black,"black screen while About is open");
+                Await(()=>v.CheckButton.IsEnabled && v.UpdateHint.Contains("송출") && v.UpdateHint.Contains("/24"),"manual check while presenting");
+                v.Window.Dispatcher.BeginInvoke(new Action(()=>v.CheckButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
+                Await(()=>v.DownloadButton.Visibility==Visibility.Visible,"signed announcement while presenting");
+                Pump(600);
+                Check(!v.DownloadButton.IsEnabled && downloads==0 && !bridge.CanUpdate,"no download or installation on black screen");
+                Check(dialog.IsVisible,"black screen keeps the same About window open");
+                CaptureAbout(dialog,"show");
+                office.Shows=new OneBased();
+                Await(()=>downloads==1 && v.UpdateHint.Contains("동기화 중"),"download allowed during sync");
+                office.Shows=live;
+                Await(()=>cancelled==1 && v.CheckButton.IsEnabled && !v.DownloadButton.IsEnabled,"show cancels download but keeps check available");
+                Check(!File.Exists(Path.Combine(dir,UpdateFeed.Asset)),"interrupted download not staged");
+                office.Shows=new OneBased();
+                Await(()=>v.InstallButton.Visibility==Visibility.Visible && downloads==2,"download resumes after show");
+                Check(v.CheckButton.IsEnabled && !v.InstallButton.IsEnabled && !bridge.CanUpdate,"sync permits checking but blocks installation");
+                v.Window.Dispatcher.BeginInvoke(new Action(()=>v.CheckButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
+                Await(()=>checks==2 && v.CheckButton.IsEnabled && v.SyncBar.Value>0,"manual query during sync");
+                Check(v.SyncBar.Maximum==24 && v.SyncBar.Value<24 && downloads==2,"progress bar uses first pass, verified file reused");
+                CaptureAbout(dialog,"sync");
+                Await(()=>bridge.CanUpdate && footer.Text.Contains("연결됨") && !footer.Text.Contains("%") &&
+                    !v.UpdateHint.Contains("/24") && v.SyncBar.Visibility==Visibility.Collapsed,"sync completion clears progress",10000);
+                Check(new SyncProgress(1,1,3,false).Text(true)=="Syncing  1/3  (33%)" &&
+                    new SyncProgress(1,1,4,true).Text(false).Contains("순서 확인 중  1/4  (25%)"),"localized progress by phase");
+            } finally { v.Window.Close(); }
         }
         static void VerifyUpdateGate()
         {
@@ -152,7 +241,7 @@ namespace MasterPptHelper
                 bridge.Select(key);
                 Await(()=>bridge.CanUpdate,"idle after load");
                 office.Shows=new OneBased(new {Presentation=new object()});
-                Await(()=>!bridge.CanUpdate,"another document is presenting");
+                Await(()=>bridge.UpdateAvailability==UpdateState.Presenting && !bridge.CanUpdate,"another document is presenting");
                 office.Shows=new OneBased(new {Presentation=doc,View=new ShowView{State=3,Slide=page}});
                 Pump(350);
                 Check(!bridge.CanUpdate,"black screen blocks updates");

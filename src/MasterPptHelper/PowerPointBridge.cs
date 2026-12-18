@@ -10,6 +10,23 @@ using System.Windows.Threading;
 
 namespace MasterPptHelper
 {
+    internal enum UpdateState { Unknown, Loading, Presenting, Syncing, Ready }
+
+    internal sealed class SyncProgress
+    {
+        public readonly int Key,Done,Total;
+        public readonly bool Ordering;
+        public SyncProgress(int key,int done,int total,bool ordering)
+        {
+            Key=key;Done=done;Total=total;Ordering=ordering;
+        }
+        public string Text(bool english)
+        {
+            string label=Ordering ? (english?"Checking order":"순서 확인 중") : (english?"Syncing":"동기화 중");
+            return label+"  "+Done+"/"+Total+"  ("+(100L*Done/Total)+"%)";
+        }
+    }
+
     // All COM references live on one background STA with a message pump. Only
     // snapshots cross into WPF. No COM work is performed by a control's getter.
     internal sealed class PowerPointBridge : IDisposable
@@ -58,11 +75,21 @@ namespace MasterPptHelper
         bool saved,localLoaded,sorting;
         volatile bool disposed;
         // A stale poll (blocked COM getter) must never authorize a file swap.
-        long idleUntil;
-        internal bool CanUpdate {
-            get { return !disposed && Interlocked.Read(ref idleUntil)>DateTime.UtcNow.Ticks; }
+        sealed class ShowPoll
+        {
+            public UpdateState State;
+            public DateTime Expires=DateTime.UtcNow.AddSeconds(1);
         }
-        void InvalidateIdle() { Interlocked.Exchange(ref idleUntil,0); }
+        volatile ShowPoll latestPoll;
+        internal volatile SyncProgress Progress;
+        internal UpdateState UpdateAvailability {
+            get {
+                var poll=latestPoll;
+                return disposed || poll==null || poll.Expires<=DateTime.UtcNow ? UpdateState.Unknown : poll.State;
+            }
+        }
+        internal bool CanUpdate {get {return UpdateAvailability==UpdateState.Ready;}}
+        void InvalidateIdle() { latestPoll=null; }
         string lastList, status="";
         LiveState last=new LiveState();
         DateTime nextDocs,nextLive,nextEdit,nextSections,nextScan;
@@ -142,8 +169,16 @@ namespace MasterPptHelper
             Send(()=>{if(Notice!=null) Notice(key,code);});
         }
         void Status(string value) {
-            if(value!="ready")InvalidateIdle();
+            if(value!=status || value=="busy" || value=="retry")InvalidateIdle();
+            if(value!="sync")Progress=null;
+            else PublishProgress();
             if(value!=status) {status=value; Report(value);}
+        }
+        void PublishProgress()
+        {
+            int total=sorting ? order.Length : pages.Count;
+            int done=sorting ? orderPos : scan;
+            Progress=total>0 && done<=total ? new SyncProgress(selected,done,total,sorting) : null;
         }
         void Safe(Action work)
         {
@@ -197,7 +232,7 @@ namespace MasterPptHelper
             transitionTimer.Stop();
             InvalidateIdle();
             CancelRead();
-            selected=session=scan=edit=0;doc=show=null;
+            selected=session=scan=edit=0;doc=show=null;Progress=null;
             last=new LiveState();pages.Clear();urgent.Clear();order=null;sorting=false;
             status="";nextOrder=nextSections=nextLive=nextEdit=nextScan=DateTime.MinValue;
         }
@@ -492,8 +527,8 @@ namespace MasterPptHelper
         void BeginOrder(bool structural,int count=-1)
         {
             if(count<0)count=doc.Slides.Count;
-            if(structural) { sorting=true; Status("sync"); }
             order=new int[count];orderPos=0;
+            if(structural) { sorting=true; Status("sync"); }
             if(load!=null)load.Order(0,order.Length);
         }
 
@@ -509,7 +544,10 @@ namespace MasterPptHelper
                 order[orderPos]=(int)slides[orderPos+1].SlideID;orderPos++;
                 if(load!=null)load.Order(orderPos,order.Length);
             }
-            if(orderPos<order.Length) return;
+            if(orderPos<order.Length) {
+                if(sorting)PublishProgress();
+                return;
+            }
             if(order.Length!=(int)slides.Count || order.Distinct().Count()!=order.Length) {BeginOrder(true);return;}
             if(load!=null) {
                 load.Operation="SectionProperties";
@@ -560,9 +598,10 @@ namespace MasterPptHelper
         {
             dynamic windows=app.SlideShowWindows;
             int count=windows.Count;
-            if(count==0 && status=="ready" && !sorting && pendingRead==null)
-                Interlocked.Exchange(ref idleUntil,DateTime.UtcNow.AddSeconds(1).Ticks);
-            else InvalidateIdle();
+            latestPoll=new ShowPoll { State=count>0 ? UpdateState.Presenting :
+                pendingRead!=null || startingRead ? UpdateState.Loading :
+                status=="ready" && !sorting ? UpdateState.Ready :
+                status=="sync" ? UpdateState.Syncing : UpdateState.Unknown };
             object match=null;
             for(int i=1;i<=count;i++) {
                 dynamic w=windows[i];
@@ -746,7 +785,8 @@ namespace MasterPptHelper
                 }
                 saved=clean;
                 if((order==null?pages.Count:order.Length)!=size) BeginOrder(true,size);
-                if(status=="retry" || status=="busy") Status(sorting?"sync":"ready");
+                if(status=="retry" || status=="busy")
+                    Status(sorting || ((!saved || !localLoaded) && scan<pages.Count) ? "sync" : "ready");
                 // Slow Office calls may already have consumed the entire polling
                 // interval. Leave time for slide IDs between successive polls.
                 if(sorting)nextLive=DateTime.UtcNow.AddMilliseconds(135);
@@ -789,9 +829,13 @@ namespace MasterPptHelper
                 bool firstPass=scan<pages.Count;
                 nextScan=time.AddMilliseconds(last.On && localLoaded
                     ? (firstPass?500:1500) : (firstPass?100:480));
-                int n=(scan++ % pages.Count)+1;
+                int n=(scan % pages.Count)+1;
                 if(n!=edit) UpdateSlide(n);
-                if(!sorting && scan==pages.Count) Status("ready");
+                if(!sorting) {
+                    scan++;
+                    if(scan==pages.Count) Status("ready");
+                    else if(status=="sync")PublishProgress();
+                }
             }
         }
     }

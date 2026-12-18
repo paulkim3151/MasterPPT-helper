@@ -13,10 +13,11 @@ namespace MasterPptHelper
     internal sealed partial class MainWindow
     {
         void FocusBoard() { Keyboard.Focus(Get<Grid>("Root")); }
+        readonly string settingsPath=Preferences.FilePath;
         void SaveSettings()
         {
             if(bridge==null || saving)return;
-            try { saving=true; JsonFile.Write(Preferences.FilePath,Model.Settings); }
+            try { saving=true; JsonFile.Write(settingsPath,Model.Settings); }
             catch(Exception) { Message(T("설정을 저장하지 못했습니다.","Could not save settings.")); }
             finally {saving=false;}
         }
