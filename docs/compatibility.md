@@ -123,7 +123,7 @@ Microsoft 365에서 1,973장짜리 읽기 전용 사본의 42번 슬라이드로
 .\.codex-work\build\x64\HelperTests.exe --compat
 ~~~
 
-[일반·실제 Office 시험](../README.md#개발-및-테스트)도 같은 방식으로 테스트 실행 파일 경로를 선택한다. `--office`용 전용 사본은 해당 테스트 EXE와 같은 폴더에 둔다.
+[일반·실제 Office 시험](#회귀-및-office-통합-시험)도 같은 방식으로 테스트 실행 파일 경로를 선택한다. `--office`용 전용 사본은 해당 테스트 EXE와 같은 폴더에 둔다.
 
 [읽기 전용 진단 스크립트](../tests/Test-Environment.ps1)는 Windows PowerShell 5.1용이다. PowerPoint를 실행하거나 문서 이름·내용을 수집하지 않는다. 환경 확인만 필요하면 `-HelperPath`를 생략한다.
 
@@ -132,3 +132,42 @@ powershell.exe -NoProfile -STA -File .\tests\Test-Environment.ps1 -HelperPath .\
 ~~~
 
 이 PC의 64비트 Windows PowerShell에서는 진단이 동작했다. 32비트 Windows PowerShell에서는 스크립트 실행 정책 때문에 실행되지 않았다. 정책은 변경하지 않았다. Helper EXE는 이 스크립트나 PowerShell을 호출하지 않는다.
+
+## 회귀 및 Office 통합 시험
+
+회귀 테스트에는 별도로 준비한 두 시험 파일이 필요합니다. 첫 번째 인수는 48곡 태그 샘플, 두 번째는 42곡 기존 파일입니다. 아래 경로는 각 파일의 위치에 맞게 지정합니다.
+
+~~~powershell
+.\build.ps1 -Tests
+.\.codex-work\build\HelperTests.exe --compat
+$tagged = 'C:\src\excel2ppt\.codex-work\MasterPPT-48songs-Tags.pptx'
+$legacy = '.\★Wsongs_SMC+HSC_MasterPPT_261205.pptx'
+.\.codex-work\build\HelperTests.exe $tagged $legacy
+.\.codex-work\build\HelperTests.exe --dual $legacy
+.\.codex-work\build\HelperTests.exe --edges $tagged $legacy
+.\.codex-work\build\HelperTests.exe --selection $tagged $legacy
+~~~
+
+`--edges`는 매번 별도 사본을 만들어 일부 태그, 연결 정보, 자리표시자, 슬라이드 순서 등을 바꿉니다. 손상된 파일은 PowerPoint에서 열지 않습니다. 파일 판독, 번호 입력, 블랙 예약, 셋리스트와 검색에 대한 31개 검사를 실행합니다.
+
+53개 언어용 `test.pptx` 샘플(686장)이 있으면 다음 명령으로 가사 인식, 네팔어 검색, 두 UI의 메뉴 정렬, 53개 항목의 카드와 툴팁을 검사합니다.
+
+~~~powershell
+.\.codex-work\build\HelperTests.exe --languages '.\test.pptx'
+~~~
+
+실제 Office 통합 시험은 따로 실행합니다. 진행 중인 슬라이드 쇼가 없을 때만 실행합니다. 시험 코드가 창 모드로 복사본을 열고, 메모리에서 가사와 태그를 변경하고, 쇼 제어 후 사본을 저장하지 않고 닫습니다. 이 코드는 배포용 EXE에 들어가지 않습니다.
+
+~~~powershell
+$fixture = Join-Path $PWD '.codex-work\build\Helper-Disposable-Test.pptx'
+[System.IO.File]::Copy($tagged, $fixture, $false)
+try { .\.codex-work\build\HelperTests.exe --office }
+finally { [System.IO.File]::Delete($fixture) }
+~~~
+
+추가 통합 시험은 PowerPoint를 먼저 열고 아래 명령으로 실행합니다. 새 빈 문서와 임시 `.ppt` 파일, 두 원본의 읽기 전용 사본을 사용합니다. 시험 중에는 PowerPoint 창과 창 모드 쇼가 열렸다 닫히므로 송출 중에는 실행하지 마세요. 시험이 끝나면 시험용 문서와 사본만 정리합니다.
+
+~~~powershell
+.\.codex-work\build\HelperTests.exe --office-edges $tagged $legacy
+.\.codex-work\build\HelperTests.exe --office-selection $tagged $legacy
+~~~
