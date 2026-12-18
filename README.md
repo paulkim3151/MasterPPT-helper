@@ -166,6 +166,18 @@ PowerPoint 버전은 카드 화면이 준비된 뒤에 조회해 하단에 표�
 
 ## 개발 및 테스트
 
+### 원본 파일 보호
+
+새로 복제한 저장소에서는 프로젝트 루트에서 다음 명령을 한 번 실행해 커밋 전 검사를 활성화합니다.
+
+~~~powershell
+git config --local core.hooksPath .githooks
+~~~
+
+PowerPoint와 Excel 원본은 하위 폴더에서도 Git이 무시합니다. 강제로 추가한 원본은 커밋 전에 차단되며, 차단된 파일은 `git restore --staged -- "파일 경로"`로 로컬에 남겨 둔 채 스테이징에서 뺄 수 있습니다. 검사는 파일 확장자를 기준으로 하며 원본을 삭제하는 커밋은 허용합니다.
+
+### 빌드 및 회귀 테스트
+
 C#과 WPF, .NET Framework 4.8을 사용합니다. 기본 빌드는 Windows PowerShell 또는 PowerShell에서 프로젝트 루트의 다음 명령으로 실행합니다.
 
 ~~~powershell
