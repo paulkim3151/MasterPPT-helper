@@ -218,16 +218,7 @@
     </StackPanel>
    </Grid>
   </DataTemplate>
-  <DataTemplate x:Key="SlideRow">
-   <Grid>
-   <ItemsControl ItemsSource="{Binding Cards}" Margin="{Binding CardMargin}">
-    <ItemsControl.ItemsPanel>
-     <ItemsPanelTemplate>
-      <UniformGrid Rows="1" Columns="{Binding Columns}"/>
-     </ItemsPanelTemplate>
-    </ItemsControl.ItemsPanel>
-    <ItemsControl.ItemTemplate>
-     <DataTemplate>
+  <DataTemplate x:Key="SlideCard">
       <Button Tag="{Binding}" Height="{Binding Height}" Margin="5,0" Cursor="Hand" Focusable="False"
               AutomationProperties.Name="{Binding Tip}">
        <Button.ToolTip><ToolTip Style="{StaticResource CardTip}"/></Button.ToolTip>
@@ -341,9 +332,31 @@
         </ControlTemplate>
        </Button.Template>
       </Button>
-     </DataTemplate>
-    </ItemsControl.ItemTemplate>
-   </ItemsControl>
+  </DataTemplate>
+  <Style x:Key="CardCell" TargetType="ContentPresenter">
+   <Setter Property="ContentTemplate" Value="{StaticResource SlideCard}"/>
+   <Style.Triggers>
+    <Trigger Property="Content" Value="{x:Null}">
+     <Setter Property="Visibility" Value="Collapsed"/>
+     <Setter Property="ContentTemplate" Value="{x:Null}"/>
+    </Trigger>
+   </Style.Triggers>
+  </Style>
+  <DataTemplate x:Key="SlideRow">
+   <Grid>
+   <!-- Keep the card templates when a virtualized row is recycled. Unused columns collapse. -->
+   <UniformGrid Rows="1" Columns="{Binding Columns}" Margin="{Binding CardMargin}">
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [0]}"/>
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [1]}"/>
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [2]}"/>
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [3]}"/>
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [4]}"/>
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [5]}"/>
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [6]}"/>
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [7]}"/>
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [8]}"/>
+    <ContentPresenter Style="{StaticResource CardCell}" Content="{Binding [9]}"/>
+   </UniformGrid>
    <Border x:Name="SongDivider" VerticalAlignment="Bottom" Height="1" Margin="5,0,5,2"
            Background="#42516A" IsHitTestVisible="False" Visibility="Collapsed"/>
    </Grid>
@@ -525,7 +538,8 @@
     </ScrollViewer>
     <Border DockPanel.Dock="Top" Height="1" Background="#2A3749" Margin="5,4,8,9"/>
     <Grid>
-     <ListBox x:Name="Board" ItemTemplate="{StaticResource SlideRow}" Focusable="False">
+     <ListBox x:Name="Board" ItemTemplate="{StaticResource SlideRow}" Focusable="False"
+              VirtualizingPanel.CacheLengthUnit="Item" VirtualizingPanel.CacheLength="1,4">
       <ListBox.ItemContainerStyle>
        <Style TargetType="ListBoxItem">
         <Setter Property="Focusable" Value="False"/>

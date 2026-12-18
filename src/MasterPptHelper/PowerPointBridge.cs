@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -31,13 +32,23 @@ namespace MasterPptHelper
         LoadTrace load,layout;
         bool startingRead;
         Dispatcher worker;
+        sealed class Work
+        {
+            public Action Run;
+            public bool DuringRead;
+        }
+        readonly ConcurrentQueue<Work> workQueue=new ConcurrentQueue<Work>();
+        DispatcherTimer transitionTimer;
+        readonly System.Diagnostics.Stopwatch transition=new System.Diagnostics.Stopwatch();
+        const int TransitionInterval=12;
+        long nextTransitionCheck;
         readonly ManualResetEvent ready=new ManualResetEvent(false);
         readonly Dictionary<int,object> docs=new Dictionary<int,object>();
         readonly Dictionary<int,PresentationProbe> probes=new Dictionary<int,PresentationProbe>();
         bool firstConnection=true,checking;
         int discoveryAttempts;
         Dictionary<int,Document> labels=new Dictionary<int,Document>();
-        readonly OfficeReader reader=new OfficeReader();
+        readonly OfficeReader reader;
         readonly List<Slide> pages=new List<Slide>();
         readonly Queue<int> urgent=new Queue<int>();
         dynamic app,doc,show;
@@ -66,6 +77,7 @@ namespace MasterPptHelper
             Func<string,CancellationToken,List<Slide>> readFile=null,Action<string> discoveryLog=null)
         {
             ui=dispatcher;
+            reader=new OfficeReader(ServicePlayback);
             LoadLog.Startup("bridge");
             logDiscovery=discoveryLog??LoadLog.Startup;
             Discovery=new DiscoveryTrace(logDiscovery);
@@ -78,6 +90,10 @@ namespace MasterPptHelper
         void Run()
         {
             worker=Dispatcher.CurrentDispatcher;
+            transitionTimer=new DispatcherTimer(DispatcherPriority.Normal,worker) {
+                Interval=TimeSpan.FromMilliseconds(TransitionInterval)
+            };
+            transitionTimer.Tick+=delegate { Safe(CheckTransition); };
             var timer=new DispatcherTimer(DispatcherPriority.Background,worker);
             timer.Interval=TimeSpan.FromMilliseconds(45);
             Action tick=null;
@@ -86,21 +102,39 @@ namespace MasterPptHelper
                 if(disposed)return;
                 // Let higher-priority operator commands run between batches without
                 // accumulating a Windows timer delay for each batch of slide IDs.
-                if((sorting && status=="sync") || (checking && status==""))
+                if(!transitionTimer.IsEnabled && ((sorting && status=="sync") || (checking && status=="")))
                     worker.BeginInvoke(tick,DispatcherPriority.Background);
                 else timer.Start();
             };
             timer.Tick+=delegate {timer.Stop();tick();};
             timer.Start();ready.Set();Dispatcher.Run();
-            timer.Stop();CancelRead();docs.Clear();app=doc=show=null;
+            transitionTimer.Stop();timer.Stop();CancelRead();docs.Clear();app=doc=show=null;
         }
         void Send(Action work)
         {
             if(!disposed) ui.BeginInvoke(new Action(()=>{if(!disposed) work();}));
         }
-        void Queue(Action work)
+        void Queue(Action work,bool duringRead=false)
         {
-            if(!disposed) worker.BeginInvoke(new Action(()=>Safe(work)),DispatcherPriority.Normal);
+            if(disposed)return;
+            workQueue.Enqueue(new Work{Run=work,DuringRead=duringRead});
+            worker.BeginInvoke(new Action(RunNext),DispatcherPriority.Normal);
+        }
+        void RunNext()
+        {
+            Work work;
+            if(!disposed && workQueue.TryDequeue(out work))Safe(work.Run);
+        }
+        // Only the Office STA consumes the FIFO. Never pump the dispatcher here:
+        // selection and reload must not replace the deck in the middle of a read.
+        void ServicePlayback()
+        {
+            if(disposed)return;
+            Work next;
+            while(!disposed && workQueue.TryPeek(out next) && next.DuringRead)RunNext();
+            // A long read can also delay the normal timer after an accepted step.
+            if(transitionTimer.IsEnabled && transition.ElapsedMilliseconds>=nextTransitionCheck)
+                Safe(CheckTransition);
         }
         void Report(string code)
         {
@@ -153,10 +187,14 @@ namespace MasterPptHelper
         }
         public void Prioritize(int number)
         {
-            Queue(delegate { if(number>0 && number<=pages.Count && !urgent.Contains(number)) urgent.Enqueue(number); });
+            // A card click queues this hint alongside the move. It only changes
+            // the pending list and must not block a subsequent step.
+            Queue(delegate { if(number>0 && number<=pages.Count && !urgent.Contains(number)) urgent.Enqueue(number); },
+                duringRead:true);
         }
         void Clear()
         {
+            transitionTimer.Stop();
             InvalidateIdle();
             CancelRead();
             selected=session=scan=edit=0;doc=show=null;
@@ -467,6 +505,7 @@ namespace MasterPptHelper
             dynamic slides=doc.Slides;
             var end=DateTime.UtcNow.AddMilliseconds(32);
             while(orderPos<order.Length && DateTime.UtcNow<end) {
+                if(!workQueue.IsEmpty)return;
                 order[orderPos]=(int)slides[orderPos+1].SlideID;orderPos++;
                 if(load!=null)load.Order(orderPos,order.Length);
             }
@@ -476,7 +515,9 @@ namespace MasterPptHelper
                 load.Operation="SectionProperties";
                 load.Step("sections");
             }
+            var checkedOrder=order;
             reader.RefreshSections(doc,load);
+            if(order!=checkedOrder)return; // A command detected a moved slide.
             if(load!=null)load.Step("sections complete");
             var old=pages.Where(s=>s.Id!=0).GroupBy(s=>s.Id).ToDictionary(g=>g.Key,g=>g.First());
             bool rebuild=sorting || pages.Count!=order.Length;
@@ -506,13 +547,14 @@ namespace MasterPptHelper
             InvalidateIdle();
             Queue(delegate {
                 if(command.Document!=selected || doc==null) return;
+                transitionTimer.Stop();
                 try { Execute(command); }
                 catch(Exception ex) {
                     System.Diagnostics.Debug.WriteLine(ex);
                     Report(command.Kind==ActionKind.Start?"startFailed":"failed");nextDocs=DateTime.MinValue;
                 }
                 nextLive=DateTime.MinValue;
-            });
+            },duringRead:true);
         }
         LiveState ReadShow()
         {
@@ -540,8 +582,19 @@ namespace MasterPptHelper
         void PublishShow(LiveState state)
         {
             if(state.Same(last))return;
+            transitionTimer.Stop();
+            if(last.On && !state.On)nextScan=DateTime.MinValue;
             int key=selected;last=state;
             Send(()=>{if(Playback!=null)Playback(key,state);});
+        }
+        // A build can leave the slide unchanged. Only retry the read, never Next/Previous.
+        void CheckTransition()
+        {
+            if(transition.ElapsedMilliseconds>=150) {transitionTimer.Stop();return;}
+            if(transition.ElapsedMilliseconds<nextTransitionCheck)return;
+            nextTransitionCheck=transition.ElapsedMilliseconds+TransitionInterval;
+            try { PublishShow(ReadShow()); }
+            catch(COMException) { } // A transition can temporarily reject reads.
         }
         bool InShowRange(Request c)
         {
@@ -627,8 +680,14 @@ namespace MasterPptHelper
             // Query the actual window first. Polling then catches late transitions.
             nextLive=DateTime.MinValue;
             if(c.Kind!=ActionKind.Stop) {
+                bool step=now.On && !now.Black && (c.Kind==ActionKind.Next || c.Kind==ActionKind.Previous);
                 try { PublishShow(ReadShow()); }
                 catch(COMException) { } // A transition can temporarily reject reads.
+                if(step && now.Same(last)) {
+                    nextTransitionCheck=TransitionInterval;
+                    transition.Restart();
+                    transitionTimer.Start();
+                }
             }
         }
 
@@ -640,7 +699,7 @@ namespace MasterPptHelper
             var old=pages[index-1];
             if(id!=old.Id) {if(order==null) BeginOrder(true);return;}
             Slide updated=reader.Read(source,index,id,old);
-            if(updated.SameContent(old)) return;
+            if(sorting || updated.SameContent(old)) return;
             if((int)source.SlideIndex!=index) {BeginOrder(true);return;}
             pages[index-1]=updated;
             int key=selected;
@@ -656,6 +715,8 @@ namespace MasterPptHelper
         }
         void Poll()
         {
+            // Leave the STA free for confirmation instead of starting a slow document scan.
+            if(transitionTimer.IsEnabled && transition.ElapsedMilliseconds<150)return;
             var time=DateTime.UtcNow;
             if(time>=nextDocs) {
                 if(load!=null)load.Operation="Discover";
@@ -690,7 +751,7 @@ namespace MasterPptHelper
                 // interval. Leave time for slide IDs between successive polls.
                 if(sorting)nextLive=DateTime.UtcNow.AddMilliseconds(135);
             }
-            if(pendingRead!=null)return;
+            if(pendingRead!=null || !workQueue.IsEmpty)return;
             if(sorting) { ReadOrder();return; }
             if(cachedVersion==null && layout!=null && !layout.Active && time>=nextVersion)
                 TryReadVersion();
@@ -712,6 +773,7 @@ namespace MasterPptHelper
             if((!saved || !localLoaded) && time>=nextSections) {
                 nextSections=time.AddSeconds(5);
                 reader.RefreshSections(doc);
+                if(sorting)return;
                 bool changed=false;
                 for(int i=0;i<pages.Count;i++) {
                     var loc=reader.Location(i+1);
@@ -722,10 +784,14 @@ namespace MasterPptHelper
                 if(changed)PublishPages();
             }
             if((!saved || !localLoaded) && time>=nextScan && pages.Count!=0) {
-                nextScan=time.AddMilliseconds(scan<pages.Count?100:480);
+                // Slow only the background sweep during a show. Editing, explicit
+                // requests and initial COM-only loading keep their usual cadence.
+                bool firstPass=scan<pages.Count;
+                nextScan=time.AddMilliseconds(last.On && localLoaded
+                    ? (firstPass?500:1500) : (firstPass?100:480));
                 int n=(scan++ % pages.Count)+1;
                 if(n!=edit) UpdateSlide(n);
-                if(scan==pages.Count) Status("ready");
+                if(!sorting && scan==pages.Count) Status("ready");
             }
         }
     }

@@ -319,17 +319,47 @@ namespace MasterPptHelper
         internal void ShowPlayback(int key,LiveState state)
         {
             if(!Current(key))return;
+            var previous=Model.Live;
+            var previousSong=Model.LiveSong;
+            var previousFocus=Model.FocusSong;
+            int focusNumber=Model.FocusNumber, priorSetIndex=setIndex;
             if(state.On)PauseUpdates();
             if(state.On && !Model.Live.On)ClearMessage();
             if(state.Session!=Model.Live.Session)scrollPaused=false;
             Model.Confirm(state);
+            var from=Model.Deck.Find(previous.SlideId);
+            var to=Model.Deck.Find(state.SlideId);
+            bool step=state.On && previous.Session==state.Session && !previous.Black && !state.Black &&
+                early==null && from!=null && to!=null;
+            if(step) {
+                // Update confirmed indicators before sidebar work. Look up IDs in the
+                // current deck, since a live index may already reflect a reorder.
+                UpdateLiveText();
+                int typed=Words.Number(Model.Digits);
+                UpdateCard(from.Number,typed);
+                UpdateCard(to.Number,typed);
+                if(focusNumber!=from.Number && focusNumber!=Model.FocusNumber)UpdateCard(focusNumber,typed);
+                if(previousFocus==Model.FocusSong)UpdateParts(highlightsOnly:true);
+                else UpdateSong();
+            } else UpdateStatus();
             if(Model.Follow && tab==1 && Model.FocusSong!=null && Model.Settings.Setlist.Count>0) {
                 var list=Model.Settings.Setlist;
                 if(setIndex<0 || setIndex>=list.Count || list[setIndex].Resolve(Model.Deck,Model.Target.Path)!=Model.FocusSong)
                     setIndex=list.FindIndex(e=>e.Resolve(Model.Deck,Model.Target.Path)==Model.FocusSong);
             }
-            UpdateStatus();UpdateNavigation();
+            if(Model.Query!="") {
+                // Search hits depend on deck content, not on the slide on air.
+                var hit=nav.SelectedItem as NavItem;
+                if(hit!=null && hit.Number!=Model.FocusNumber)nav.SelectedIndex=-1;
+            } else if(!step || previousSong!=Model.LiveSong || previousFocus!=Model.FocusSong || priorSetIndex!=setIndex)
+                UpdateNavigation();
             if(Model.Follow && state.On && !scrollPaused)Scroll();
+        }
+        void UpdateCard(int number,int typed)
+        {
+            if(number<1 || number>=rowByNumber.Length)return;
+            var cards=rows[rowByNumber[number]].Cards;
+            cards[number-cards[0].Number].SetState(Model,typed);
         }
         void Notify(int key,string code)
         {
@@ -450,7 +480,8 @@ namespace MasterPptHelper
                     if(index*h>=viewer.VerticalOffset && (index+1)*h<=viewer.VerticalOffset+viewer.ViewportHeight)return;
                     top=Math.Max(0,index-(room-1)/2);
                 }
-                viewer.ScrollToVerticalOffset(top*h);
+                double offset=Math.Min(top*h,viewer.ScrollableHeight);
+                if(Math.Abs(viewer.VerticalOffset-offset)>.5)viewer.ScrollToVerticalOffset(offset);
             }),DispatcherPriority.Loaded);
         }
         static ScrollViewer FindScroll(DependencyObject element)
@@ -462,10 +493,38 @@ namespace MasterPptHelper
             }
             return null;
         }
+        void UpdateLiveText()
+        {
+            var m=Model;var live=m.Live;
+            var active=m.LiveSong;
+            var current=m.Deck.Find(live.SlideId);
+            Txt("LiveText").Text=live.On?(live.Black?T("블랙","Black"):T("●  송출 중","●  Live"))+"   "+(live.Index>0?live.Index.ToString():"–"):T("쇼 대기","Standby");
+            string part=current==null?"":current.Blank?T("빈 장","Blank"):current.PartLabel;
+            string detail=active==null?"":active.Display(En);
+            Txt("LiveDetail").Text=!live.On && m.Deck.Slides.Count>0 ? T(m.FocusNumber+"번부터 시작","Start at slide "+m.FocusNumber) :
+                (part!=""?part+"   ":"")+detail;
+            Txt("LiveDetail").ToolTip=Txt("LiveDetail").Text;
+            Visible("LiveDetail",Txt("LiveDetail").Text!="");
+        }
+        void UpdateSong()
+        {
+            var deck=Model.Deck;var s=Model.FocusSong;
+            bool has=deck.Slides.Count>0,known=s!=null && s.Known;
+            Txt("Heading").Text=known?s.Display(En):has?T("슬라이드","Slides"):T("운영 화면","Slide control");
+            Txt("Heading").ToolTip=Txt("Heading").Text;
+            string translated=known ? (En?s.Title:s.Subtitle) : "";
+            Txt("Subheading").Text=has ? (translated!="" ? translated+"   /   " : "") + (known?s.Range:"1 – "+deck.Slides.Count)+T("장"," slides") :
+                WaitingForSlides?T("가사 준비 중","Loading lyrics"):
+                    T("문서 연결 후 가사 카드가 표시됩니다.","Lyric cards appear once connected.");
+            Btn("Add").IsEnabled=early==null && known;
+            Visible("First",known && s.FirstLyric>0);
+            Visible("Opening",known && deck.At(s.Start).Blank);
+            UpdateParts();
+        }
         void UpdateStatus()
         {
-            var m=Model;var deck=m.Deck;var s=m.FocusSong;var live=m.Live;
-            bool has=deck.Slides.Count>0,known=s!=null && s.Known;
+            var m=Model;var deck=m.Deck;var live=m.Live;
+            bool has=deck.Slides.Count>0;
             bool loaded=m.Target!=null;
             Txt("PickHint").Text=early!=null?Path.GetFileName(early.FileName):T("열린 PowerPoint 문서 선택","Select an open PowerPoint file");
             Visible("PickHint",!loaded);Visible("Empty",!has);
@@ -514,27 +573,13 @@ namespace MasterPptHelper
             Btn("ZoomOut").IsEnabled=has && m.Settings.Columns<10;
             Btn("ZoomIn").IsEnabled=has && m.Settings.Columns>2;
             search.IsEnabled=Btn("SearchGo").IsEnabled=has;
-            Txt("Heading").Text=known?s.Display(En):has?T("슬라이드","Slides"):T("운영 화면","Slide control");
-            Txt("Heading").ToolTip=Txt("Heading").Text;
-            string translated=known ? (En?s.Title:s.Subtitle) : "";
-            Txt("Subheading").Text=has ? (translated!="" ? translated+"   /   " : "") + (known?s.Range:"1 – "+deck.Slides.Count)+T("장"," slides") :
-                loading?T("가사 준비 중","Loading lyrics"):
-                    T("문서 연결 후 가사 카드가 표시됩니다.","Lyric cards appear once connected.");
-            var active=m.LiveSong;
-            var current=deck.Find(live.SlideId);
+            UpdateSong();
+            UpdateLiveText();
             var badge=Get<Border>("LiveBox");
             badge.Background=Color(live.Black?"#382E22":live.On?"#11352D":"#1F2A3B");
             badge.BorderBrush=Color(live.Black?"#A47738":live.On?"#2F7863":"#374357");
-            Txt("LiveText").Text=live.On?(live.Black?T("블랙","Black"):T("●  송출 중","●  Live"))+"   "+(live.Index>0?live.Index.ToString():"–"):T("쇼 대기","Standby");
             Txt("LiveText").Foreground=Color(live.Black?"#FFD28B":live.On?"#67EAB9":"#B3C4DA");
-            string part=current==null?"":current.Blank?T("빈 장","Blank"):current.PartLabel;
-            string detail=active==null?"":active.Display(En);
-            Txt("LiveDetail").Text=!live.On && has ? T(m.FocusNumber+"번부터 시작","Start at slide "+m.FocusNumber) :
-                (part!=""?part+"   ":"")+detail;
-            Txt("LiveDetail").ToolTip=Txt("LiveDetail").Text;
-            Visible("LiveDetail",Txt("LiveDetail").Text!="");
             Visible("Add",deck.Songs.Any(x=>x.Known));
-            Btn("Add").IsEnabled=early==null && known;
             if(early!=null) {
                 Txt("LiveText").Text=T("저장본 미리보기","Saved preview");
                 Txt("LiveDetail").Text=T("PowerPoint 확인 중","Verifying PowerPoint");
@@ -542,9 +587,6 @@ namespace MasterPptHelper
                 Visible("LiveDetail",true);
                 Btn("Prev").IsEnabled=Btn("Next").IsEnabled=!live.On;
             }
-            Visible("First",known && s.FirstLyric>0);
-            Visible("Opening",known && deck.At(s.Start).Blank);
-            UpdateParts();
             var cue=deck.Find(m.CueId);
             Visible("CueBox",m.Digits!="" || cue!=null);
             Txt("CueText").Text=m.Digits!=""?m.Digits+T("     Enter로 이동","     Enter to go"):
@@ -555,7 +597,7 @@ namespace MasterPptHelper
             Footer();
         }
 
-        void UpdateParts()
+        void UpdateParts(bool highlightsOnly=false)
         {
             var parts=Get<WrapPanel>("Parts");
             var song=Model.FocusSong;
@@ -563,6 +605,7 @@ namespace MasterPptHelper
 
             // Keep the hovered button alive across language, text and playback updates.
             if(!parts.Children.Cast<Button>().Select(b=>(int)b.Tag).SequenceEqual(song.Parts.Select(p=>p.Id))) {
+                highlightsOnly=false;
                 parts.Children.Clear();
                 foreach(var slide in song.Parts) {
                     var button=new Button{Tag=slide.Id,Margin=new Thickness(0,2,6,5),
@@ -578,11 +621,13 @@ namespace MasterPptHelper
                 var p=song.Parts[i];
                 var button=(Button)parts.Children[i];
                 bool here=active && live.Index>=p.Number && live.Index<p.Number+p.PartTotal;
+                if(highlightsOnly && (button.FontWeight==FontWeights.Bold)==here)continue;
                 button.Content=p.PartLabel;
                 button.Foreground=Color(here?"#79F0C5":"#BBC8DB");
                 button.Background=Color(here?"#123A30":"#1B2535");
                 button.BorderBrush=Color(here?"#49CDA2":"#2C384A");
                 button.FontWeight=here?FontWeights.Bold:FontWeights.SemiBold;
+                if(highlightsOnly)continue;
                 var tip=(ToolTip)button.ToolTip;
                 var pair=LyricPair.Create(Model,p,Model.Language,Model.SecondaryLanguage);
                 tip.ContentTemplate=pair==null?null:(DataTemplate)Window.Resources["PairTip"];

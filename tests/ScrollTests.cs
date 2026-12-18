@@ -82,6 +82,23 @@ namespace MasterPptHelper
                 double h=viewer.ExtentHeight/board.Items.Count;
                 Console.WriteLine("Board offset="+start+" rowHeight="+h+" viewport="+viewer.ViewportHeight+" row="+first);
                 Check(start>0 && Math.Abs(start-first*h)<1 && viewer.ViewportHeight>=3*h,"song starts at top with three rows visible");
+                var selected=nav.SelectedItem;
+                KeyPress(v,Key.D4);
+                Check(card(4).Kind=="cue","typed destination before live step");
+                Click(v,"Next");
+                Check(m.Live.Index==40 && card(40).Kind=="live" && card(4).Kind=="" && m.Digits=="",
+                    "clear input without predicting the next slide");
+                v.ShowPlayback(1,OnAir(m.Deck,41));
+                v.ShowPlayback(1,OnAir(m.Deck,42));
+                Check(card(40).Kind=="" && card(41).Kind=="" && card(42).Kind=="live" &&
+                    nav.SelectedItem==selected,"consecutive confirmations move only the live highlight");
+                var search=(TextBox)v.Window.FindName("Search");
+                search.Text="아바";Click(v,"SearchGo");
+                var hits=nav.ItemsSource;
+                Click(v,"Prev");show(41);
+                Check(nav.Items.Count>0 && nav.ItemsSource==hits && card(41).Kind=="live" && card(42).Kind=="",
+                    "previous keeps search results while moving the confirmed highlight");
+                Click(v,"CloseSearch");
                 show(53);
                 Check(viewer.VerticalOffset==start && card(53).Kind=="live","no scroll on final lyric");
                 show(54);

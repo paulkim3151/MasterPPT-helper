@@ -9,6 +9,12 @@ namespace MasterPptHelper
         public sealed class Section { public string Key="", Name=""; }
         readonly Dictionary<int,Section> sections=new Dictionary<int,Section>();
         readonly Dictionary<string,Dictionary<int,int>> layoutOrders=new Dictionary<string,Dictionary<int,int>>();
+        readonly Action checkpoint;
+
+        public OfficeReader(Action checkpoint=null)
+        {
+            this.checkpoint=checkpoint ?? delegate {};
+        }
 
         public void RefreshSections(dynamic doc,LoadTrace trace=null)
         {
@@ -17,6 +23,7 @@ namespace MasterPptHelper
                 dynamic groups=doc.SectionProperties;
                 int count=groups.Count;
                 for(int i=1;i<=count;i++) {
+                    checkpoint();
                     int start=groups.FirstSlide(i), length=groups.SlidesCount(i);
                     if(start<1 || length<1) continue;
                     var section=new Section{Key=groups.SectionID(i),Name=Words.Lines((string)groups.Name(i))};
@@ -56,6 +63,7 @@ namespace MasterPptHelper
             // Layout-only text boxes can appear between the last few language placeholders.
             int position=0,total=shapes.Count;
             for(int i=1;i<=total;i++) {
+                checkpoint();
                 dynamic shape=shapes[i];
                 if((int)shape.Type!=14)continue;
                 position++;
@@ -69,18 +77,23 @@ namespace MasterPptHelper
             layoutOrders[key]=result;
             return result;
         }
-        static void ReadShape(dynamic shape,List<string> lines,int depth)
+        void ReadShape(dynamic shape,List<string> lines,int depth)
         {
             if(depth>10) return;
             if((int)shape.Type==6) {
                 dynamic group=shape.GroupItems;
                 int n=group.Count;
-                for(int i=1;i<=n;i++) ReadShape(group[i],lines,depth+1);
+                for(int i=1;i<=n;i++) {
+                    checkpoint();
+                    ReadShape(group[i],lines,depth+1);
+                }
             } else if((int)shape.HasTable==-1) {
                 dynamic table=shape.Table;
                 int rows=table.Rows.Count,cols=table.Columns.Count;
-                for(int r=1;r<=rows;r++) for(int c=1;c<=cols;c++)
+                for(int r=1;r<=rows;r++) for(int c=1;c<=cols;c++) {
+                    checkpoint();
                     lines.Add((string)table.Cell(r,c).Shape.TextFrame.TextRange.Text);
+                }
             } else if((int)shape.HasTextFrame==-1) {
                 lines.Add((string)shape.TextFrame.TextRange.Text);
             }
@@ -92,6 +105,7 @@ namespace MasterPptHelper
             try {
                 dynamic tags=source.Tags;
                 if((int)tags.Count>0) foreach(string k in Slide.TagNames) {
+                    checkpoint();
                     string v=tags.Item(k);
                     if(!string.IsNullOrWhiteSpace(v)) page.Tags[k]=v;
                 }
@@ -104,6 +118,7 @@ namespace MasterPptHelper
                 try {order=LayoutOrder(source,count);} catch(COMException ex){if(IsBusy(ex))throw;}
             }
             for(int i=1;i<=count;i++) {
+                checkpoint();
                 try {
                     dynamic shape=shapes[i];
                     int shapeId=shape.Id;

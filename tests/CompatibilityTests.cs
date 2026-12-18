@@ -285,11 +285,71 @@ namespace MasterPptHelper
             public OneBased Slides;
             public int State {get;set;}
             public int Index=1;
-            public object Slide {get {return Slides[Index];}}
-            public void Next() {Index++;}
-            public void Previous() {Index--;}
+            public int Steps,PendingReads;
+            int direction;
+            public object Slide {
+                get {
+                    if(PendingReads>0) {
+                        PendingReads--;
+                        if(PendingReads==1)throw new COMException("transition",unchecked((int)0x80010001));
+                        if(PendingReads==0)Index+=direction;
+                    }
+                    return Slides[Index];
+                }
+            }
+            public void Next() {Steps++;direction=1;PendingReads=3;}
+            public void Previous() {Steps++;direction=-1;PendingReads=3;}
             public void GotoSlide(int n,int reset) {Index=n;State=1;}
             public void Exit() {Host.SlideShowWindows=new OneBased();}
+        }
+        internal sealed class PausedTable
+        {
+            public ManualResetEventSlim Entered,Resume;
+            public LoadingShow View;
+            public bool MovedBetweenCells;
+            public OneBased Rows {get {return new OneBased(1);}}
+            public OneBased Columns {get {return new OneBased(1,2);}}
+            public object Cell(int row,int column)
+            {
+                if(column==1) {
+                    Entered.Set();
+                    if(!Resume.Wait(5000))throw new TimeoutException();
+                } else MovedBetweenCells=View.Steps==1;
+                return new {Shape=new {TextFrame=new {TextRange=new {Text="cell"+column}}}};
+            }
+        }
+        static bool PlaybackDuringScan()
+        {
+            using(var entered=new ManualResetEventSlim())
+            using(var resume=new ManualResetEventSlim()) {
+                var host=new SelectionHost();
+                var view=new LoadingShow{Host=host,State=1};
+                var table=new PausedTable{Entered=entered,Resume=resume,View=view};
+                var first=new {SlideID=301,SlideIndex=1,Tags=new OneBased(),
+                    Shapes=new OneBased(new {Id=1,Type=19,HasTable=-1,Table=table})};
+                var second=new {SlideID=302,SlideIndex=2,Tags=new OneBased(),Shapes=new OneBased()};
+                view.Slides=new OneBased(first,second);
+                var doc=new {Name="MasterPPT.pptx",FullName=typeof(Tests).Assembly.Location,Saved=0,
+                    Slides=view.Slides,Windows=new OneBased(),SectionProperties=new OneBased()};
+                host.Presentations=new OneBased(doc);
+                host.SlideShowWindows=new OneBased(new {Presentation=doc,View=view});
+                using(var bridge=new PowerPointBridge(System.Windows.Threading.Dispatcher.CurrentDispatcher,()=>host,
+                    (path,token)=>new List<Slide>{SampleSlide(1),SampleSlide(2)})) {
+                    var model=new OperatorModel(new Preferences());
+                    Slide updated=null;
+                    bridge.Documents+=items=>{model.Reset(items.Single());bridge.Select(model.Target.Key);};
+                    bridge.Playback+=(key,state)=>model.Confirm(state);
+                    bridge.Changed+=(key,page)=>{if(page.Number==1 && updated==null)updated=page;};
+                    try {
+                        Await(()=>entered.IsSet && model.Live.Index==1,"scan entered first cell");
+                        bridge.Prioritize(2);
+                        bridge.Command(model.Step(1));
+                        resume.Set();
+                        Await(()=>updated!=null && model.Live.Index==2,"confirmed move and resumed table scan");
+                        return table.MovedBetweenCells && view.Steps==1 && updated.SearchText=="cell1\ncell2";
+                    } finally {resume.Set();}
+                }
+            }
         }
         static bool LiveDuringLoad()
         {
@@ -336,6 +396,7 @@ namespace MasterPptHelper
                         ((Button)v.Window.FindName("Retry")).Visibility==Visibility.Collapsed,"no empty-deck warning during load");
                     bridge.Command(m.Step(1));Await(()=>m.Live.Index==2,"next while reading");
                     bridge.Command(m.Step(-1));Await(()=>m.Live.Index==1,"previous while reading");
+                    Check(view.Steps==2 && view.PendingReads==0,"stale and rejected reads retry without repeating movement");
                     bridge.Command(m.Toggle());Await(()=>m.Live.Black,"black while reading");
                     Check(!enabled("Next") && enabled("Black") && enabled("StartStop") &&
                         m.Step(1)==null && m.CueId==0,"black cannot reveal an unverified slide");
@@ -598,6 +659,7 @@ namespace MasterPptHelper
             Edge("preload before PowerPoint discovery and verify before control",StartupCards);
             Edge("defer and cache version per Office connection",DeferredVersion);
             Edge("control a running show during initial file read",LiveDuringLoad);
+            Edge("playback between cells preserves the complete slide",PlaybackDuringScan);
             Edge("load progress, heartbeat, errors and cancellation",LoadProgress);
             Edge("retry an initial PowerPoint busy response",RetryLoad);
             Edge("protect preview targets when live slides moved",PreviewTargets);

@@ -113,8 +113,12 @@ namespace MasterPptHelper
                 kind="cue";mark=typed==Number?m.T("입력","Go"):m.T("대기","Cue");
             }
             if(Kind==kind && Mark==mark) return;
+            bool changedKind=Kind!=kind,changedMark=Mark!=mark,stacked=StackBand;
             Kind=kind;Mark=mark;
-            if(PropertyChanged!=null) PropertyChanged(this,new PropertyChangedEventArgs(""));
+            if(PropertyChanged==null)return;
+            if(changedKind)PropertyChanged(this,new PropertyChangedEventArgs("Kind"));
+            if(changedMark)PropertyChanged(this,new PropertyChangedEventArgs("Mark"));
+            if(stacked!=StackBand)PropertyChanged(this,new PropertyChangedEventArgs("StackBand"));
         }
     }
     internal sealed class CardRow
@@ -147,6 +151,7 @@ namespace MasterPptHelper
         public Thickness CardMargin {get;private set;}
         public bool Divider {get;private set;}
         public List<Card> Cards {get;set;}
+        public Card this[int column] {get {return column<Cards.Count ? Cards[column] : null;}}
         public static CardRow Build(OperatorModel m,int start,int cols,double width)
         {
             double cardWidth=(width-16)/cols-10;

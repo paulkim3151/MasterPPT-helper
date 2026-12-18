@@ -246,6 +246,9 @@ namespace MasterPptHelper
             if(early!=null && Model.Live.On)return;
             if(s==null || s.Id==0) {Message(T("슬라이드 번호를 확인하세요.","Check the slide number."));return;}
             scrollPaused=false;
+            if(Model.Live.On && !Model.Live.Black && Model.Digits!="") {
+                Model.Digits="";UpdateStatus();
+            }
             Dispatch(Model.Choose(s,numeric));
             if(Model.Live.On && Model.Follow && Model.Live.SlideId==s.Id)Scroll();
             if(bridge!=null && early==null)bridge.Prioritize(s.Number);
@@ -253,8 +256,9 @@ namespace MasterPptHelper
         void Step(int delta)
         {
             if(early!=null && Model.Live.On)return;
+            bool reset=Model.Digits!="" || !Model.Follow;
             scrollPaused=false;Model.Digits="";
-            Dispatch(Model.Step(delta));
+            Dispatch(Model.Step(delta),reset);
         }
         void PauseScroll()
         {
@@ -262,10 +266,13 @@ namespace MasterPptHelper
             scrollPaused=true;
             scrollVersion++;
         }
-        void Dispatch(Request request)
+        void Dispatch(Request request,bool reset=false)
         {
             if(request!=null && early!=null)return;
             if(request!=null && bridge!=null) bridge.Command(request);
+            // A live step changes no cards until confirmation. Clear local input
+            // or browsing even if an animation keeps PowerPoint on the same slide.
+            if(request!=null && !reset && (request.Kind==ActionKind.Next || request.Kind==ActionKind.Previous))return;
             // A jump to a different slide will redraw on PowerPoint confirmation.
             // Scrolling now would bring the previous live song back into view.
             if(request!=null && request.Kind==ActionKind.Move && request.Id!=Model.Live.SlideId)return;
