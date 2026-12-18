@@ -56,7 +56,7 @@ namespace MasterPptHelper
         public string StartColor {get;set;}
         public bool StartsPart {get {return StartColor!=null;}}
         public double CardWidth {get;set;}
-        public bool StackBand {get {return Part!="" && (CardWidth<85 || (CardWidth<128 && Mark!=""));}}
+        public bool StackBand {get {return Part!="" && CardWidth<(Mark!=""?160:125);}}
         public string TipHeading {get;set;}
         public string TipText {get {return Text;}}
         public string Tip {get {return TipHeading+"\n"+Text;}}
@@ -94,6 +94,18 @@ namespace MasterPptHelper
             string color;
             return startColors.TryGetValue(code.Substring(0,end),out color)?color:"#C3D1E4";
         }
+        static string BandLabel(string label)
+        {
+            // Expand only short codes. Preserve Bridge A/B, Tag and custom labels.
+            if(label=="" || !label.Skip(1).All(char.IsDigit))return label;
+            string suffix=label.Length>1?" "+label.Substring(1):"";
+            switch(char.ToUpperInvariant(label[0])) {
+                case 'V': return "Verse"+suffix;
+                case 'C': return "Chorus"+suffix;
+                case 'B': return "Bridge"+suffix;
+                default: return label;
+            }
+        }
 
         public int Columns {get;set;}
         public Thickness CardMargin {get;private set;}
@@ -113,7 +125,7 @@ namespace MasterPptHelper
                 bool muted=slide.Lyric(language)=="";
                 string part=slide.Blank?"":slide.Part;
                 string label=part==""?"":slide.PartLabel;
-                var card=new Card {Source=slide,Text=m.Caption(slide),CardWidth=cardWidth,Part=cardWidth<150?part:label,
+                var card=new Card {Source=slide,Text=m.Caption(slide),CardWidth=cardWidth,Part=BandLabel(label),
                     StartColor=part!="" && song.Parts.Contains(slide)?StartColor(part):null,
                     Muted=muted, Height=Math.Round(size*9/16)+27,Font=muted?14:Math.Max(16,Math.Min(34,size/12)),
                     Typeface=muted ? LyricFont.Default : LyricFont.For(language)};

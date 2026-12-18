@@ -136,6 +136,22 @@ namespace MasterPptHelper
                     "ambiguous edit removes markers across rows without affecting another occurrence");
                 v.ApplyChange(1,slides[5]);
                 Check(card(1).StartsPart && card(6).StartsPart,"restored start markers after edit");
+
+                var codes=new[]{"V1","C12","B1","BA1","BB2","T1","Coda"};
+                var names=new[]{"Verse 1","Chorus 12","Bridge 1","Bridge A1","Bridge B2","Tag 1","Coda"};
+                v.LoadPages(1,codes.Select((code,i)=>{
+                    var slide=SampleSlide(i+1);
+                    slide.Tags["PART"]=code;
+                    return slide;
+                }).ToList());
+                Check(board.Items.Cast<CardRow>().SelectMany(r=>r.Cards).Select(c=>c.Part).SequenceEqual(names),
+                    "card footers expand numbered parts and preserve custom names");
+                var narrow=CardRow.Build(v.Model,1,10,900).Cards;
+                Check(narrow.All(c=>c.StackBand) && narrow.Select(c=>c.Part).SequenceEqual(names),
+                    "narrow cards keep full part names on a separate line");
+                Check(((WrapPanel)v.Window.FindName("Parts")).Children.Cast<Button>().Select(b=>b.Content.ToString())
+                    .SequenceEqual(new[]{"V1","C12","B1","Bridge A1","Bridge B2","Tag 1","Coda"}),
+                    "expanded card labels do not change the shortcut buttons");
             } finally {v.Window.Close();}
         }
         static void PunctuationSearch()
