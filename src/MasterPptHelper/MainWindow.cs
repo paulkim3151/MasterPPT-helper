@@ -425,7 +425,7 @@ namespace MasterPptHelper
         {
             displayedProgress=CurrentProgress();
             var l=Model.Live;
-            Visible("ConnectionSpinner",early!=null || discoveryHint!=null || progress!=null || WaitingForSlides);
+            Visible("ConnectionSpinner",(!l.On && bridge!=null && (bridge.PendingStart!=null || bridge.SendingStart)) || early!=null || discoveryHint!=null || progress!=null || WaitingForSlides);
             Txt("Help").Foreground=Color(toastText!=""?"#FFD38F":"#AAB9CB");
             if(early!=null) {
                 Txt("Help").Text=T("저장본 미리보기   ·   검색 가능   ·   쇼 제어 대기","Saved preview   ·   Search available   ·   Show controls locked");
@@ -587,8 +587,9 @@ namespace MasterPptHelper
             }
             bool sending=!live.On && bridge!=null && bridge.SendingStart;
             Btn("StartStop").IsEnabled=early==null && loaded && (has || live.On) && !sending;
-            Visible("StartSpinner",!live.On && !Btn("StartStop").IsEnabled &&
-                (finding || checking || loading || early!=null));
+            Get<System.Windows.Shapes.Path>("StartSpinner").Stroke=Color(start!=null?"#0A4236":"#ABFFE1");
+            Visible("StartSpinner",!live.On && (start!=null || sending ||
+                (!Btn("StartStop").IsEnabled && (finding || checking || loading || early!=null))));
             ButtonText("StartStop",live.On?T("쇼 종료   Esc","End show   Esc"):
                 sending?T("쇼 시작 중","Starting show"):
                 start!=null?T("시작 취소   Esc","Cancel   Esc"):T("쇼 시작   F5","Start show   F5"));

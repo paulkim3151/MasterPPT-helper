@@ -123,6 +123,10 @@ namespace MasterPptHelper
                     d=>bridge=new PowerPointBridge(d,()=>host,(path,token)=>
                         slides.Select(s=>new Slide{Id=s.SlideID,Number=s.SlideIndex}).ToList()));
                 try {
+                    v.Window.ShowActivated=false;
+                    v.Window.ShowInTaskbar=false;
+                    v.Window.Opacity=0;
+                    v.Window.Show();
                     int finished=0;
                     bridge.Notice+=(k,code)=>{if(code=="startDone")finished++;};
                     Await(()=>bridge.CanUpdate && v.Model.Deck.Slides.Count==2,"ready before slow F5");
@@ -133,6 +137,11 @@ namespace MasterPptHelper
                     editor.ViewType=9;
                     KeyPress(v,Key.F5);
                     Await(()=>bars.Checks==1,"PowerPoint checking start");
+                    var spinner=(System.Windows.Shapes.Path)v.Window.FindName("StartSpinner");
+                    Await(()=>spinner.IsVisible && spinner.RenderTransform.HasAnimatedProperties,
+                        "pending F5 animates the visible start spinner");
+                    Check(Spinners(v,"Start","Connection") && ((System.Windows.Controls.Button)v.Window.FindName("StartStop")).IsEnabled,
+                        "show progress without disabling cancellation");
                     var step=new Request{Kind=ActionKind.Next};
                     Pump(1200);
                     v.ShowAbout();
@@ -143,6 +152,7 @@ namespace MasterPptHelper
                         !bridge.CanUpdate,"only the pending start survives the live command deadline");
                     release.Set();
                     Await(()=>finished==2 && bridge.CanUpdate,"start completes and idle is confirmed again");
+                    Check(Spinners(v),"start completion clears spinners");
                     Check(bars.Starts==1 && bars.Checks==1,"single dispatch despite repeated F5");
                     for(int i=0;i<3;i++) {
                         release.Reset();
@@ -151,7 +161,7 @@ namespace MasterPptHelper
                         if(i==0)KeyPress(v,Key.Escape);
                         else if(i==1)v.Choose(v.Model.Deck.At(2));
                         else Click(v,"StartStop");
-                        Check(bridge.PendingStart==null,"cancel while PowerPoint is blocked");
+                        Check(bridge.PendingStart==null && Spinners(v),"cancel and clear spinners while PowerPoint is blocked");
                         release.Set();
                         Await(()=>finished==i+3,"cancelled command returned");
                     }

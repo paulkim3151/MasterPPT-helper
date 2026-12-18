@@ -75,6 +75,9 @@ namespace MasterPptHelper
         // Reuse the selected presentation's live Slides collection, never a
         // cached position or range. Both can change without a save.
         object startSlides,editorWindow,showWindows,commandBars;
+        object startSettings,firstSlide,firstTransition,editorWindows;
+        bool startPrepared,initialEditorChecked;
+        const string FromCurrent="SlideShowFromCurrent";
         int serial,selected,session,scan,edit,version,failures;
         string cachedVersion;
         DateTime nextVersion;
@@ -230,6 +233,7 @@ namespace MasterPptHelper
                 if(load!=null)load.Error(ex);
                 System.Diagnostics.Debug.WriteLine(ex);
                 var com=ex as COMException;
+                if(com!=null)editorWindows=null;
                 Status(com!=null && OfficeReader.IsBusy(com) ? "busy" : "retry");
                 nextDocs=DateTime.MinValue;
             }
@@ -280,7 +284,9 @@ namespace MasterPptHelper
             transitionTimer.Stop();
             InvalidateIdle();
             CancelRead();
-            selected=session=scan=edit=0;doc=show=null;startSlides=editorWindow=showWindows=commandBars=null;Progress=null;
+            selected=session=scan=edit=0;doc=show=null;startSlides=editorWindow=showWindows=commandBars=null;
+            startSettings=firstSlide=firstTransition=editorWindows=null;Progress=null;
+            initialEditorChecked=false;
             last=new LiveState();pages.Clear();urgent.Clear();liveReadPending=false;order=null;sorting=false;
             status="";nextDocument=nextLive=nextEdit=nextScan=DateTime.MinValue;
         }
@@ -463,7 +469,9 @@ namespace MasterPptHelper
         void Load(StartupPreview preview=null,bool force=false)
         {
             startSlides=editorWindow=showWindows=commandBars=null;
+            startSettings=firstSlide=firstTransition=editorWindows=null;
             CancelRead();
+            startPrepared=false;
             fullScan=force;
             checkedFocus=Volatile.Read(ref focusVersion)-1;
             masterView=liveReadPending=false;
@@ -583,6 +591,7 @@ namespace MasterPptHelper
         void BeginOrder(int count=-1)
         {
             if(count<0)count=doc.Slides.Count;
+            firstSlide=firstTransition=null;
             order=new int[count];orderPos=0;
             sorting=true;Status("sync");
             if(load!=null)load.Order(0,order.Length);
@@ -655,6 +664,7 @@ namespace MasterPptHelper
                 }
                 catch(Exception ex) {
                     System.Diagnostics.Debug.WriteLine(ex);
+                    if(start)startSettings=firstSlide=firstTransition=commandBars=null;
                     if(!start || PendingStart==command || SendingStart)Report(start?"startFailed":"failed");
                     nextDocs=DateTime.MinValue;
                 } finally {
@@ -744,10 +754,69 @@ namespace MasterPptHelper
             Report("startSent");
             return true;
         }
+        bool VisibleSlide(object target)
+        {
+            // Never reuse visibility or assume that slide 1 has not moved.
+            dynamic transition=firstTransition!=null && Same(firstSlide,target)
+                ? firstTransition : (object)((dynamic)target).SlideShowTransition;
+            return (int)transition.Hidden==0;
+        }
+        static bool CanStartHere(dynamic bars)
+        {
+            return (bool)bars.GetEnabledMso(FromCurrent);
+        }
+        // Late-bound Office objects resolve their type information on first
+        // use. Do this once while the saved deck is idle. Discard the answers:
+        // the range, hidden flag and enabled state must all be live at F5.
+        void PrepareStart()
+        {
+            try {
+                commandBars=app.CommandBars;
+                if(!workQueue.IsEmpty)return;
+                CanStartHere(commandBars);
+                if(!workQueue.IsEmpty)return;
+                startSettings=doc.SlideShowSettings;
+                if(!workQueue.IsEmpty || pages.Count==0)return;
+                if((int)((dynamic)startSettings).RangeType==1) {
+                    dynamic slides=startSlides;
+                    firstSlide=slides[1];
+                    if(!workQueue.IsEmpty)return;
+                    firstTransition=((dynamic)firstSlide).SlideShowTransition;
+                    VisibleSlide(firstSlide);
+                }
+                if(!workQueue.IsEmpty)return;
+                // Keep only the live collection. Changing master views may replace
+                // the active editor and its View, so never reuse a slide selection.
+                dynamic windows=doc.Windows;
+                editorWindows=windows;
+                if(!workQueue.IsEmpty || (int)windows.Count==0)return;
+                dynamic editor=windows[1];
+                if(!workQueue.IsEmpty || (int)editor.ViewType!=9)return;
+                dynamic view=editor.View;
+                if(!workQueue.IsEmpty)return;
+                dynamic current=view.Slide;
+                if(current==null)return;
+                editorWindow=editor;
+                // Prime the ordinary edit path once at attachment. Otherwise the
+                // first tag/shape access can block the STA for seconds after a
+                // master edit. Explicit card reads already perform this work.
+                if(!initialEditorChecked && urgent.Count==0 && workQueue.IsEmpty) {
+                    int index=current.SlideIndex;
+                    if(index>0 && index<=pages.Count)QueueSlide(index);
+                }
+            } catch(COMException) { }
+            catch(UnauthorizedAccessException) { }
+            catch(Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+            finally {
+                // A queued command interrupted preparation. Allow a later idle
+                // poll to finish it without delaying the operator.
+                startPrepared=workQueue.IsEmpty;
+            }
+        }
         void StartFromSelection(Request c)
         {
             int number=c.ExpectedNumber;
-            dynamic settings=doc.SlideShowSettings;
+            dynamic settings=startSettings ?? (object)doc.SlideShowSettings;
             int range=settings.RangeType;
             if(!InShowRange(c,(object)settings,range)) {Report("outsideShow");return;}
             dynamic window=app.ActiveWindow;
@@ -767,7 +836,7 @@ namespace MasterPptHelper
             }
             // Run belongs to this presentation and leaves the editing position
             // alone. A hidden first slide, range or named show can start elsewhere.
-            bool first=number==1 && range==1 && (int)target.SlideShowTransition.Hidden==0;
+            bool first=number==1 && range==1 && VisibleSlide((object)target);
             var now=ReadShow(true);
             PublishShow(now);
             if(now.On || !Preparing(c))return;
@@ -784,9 +853,8 @@ namespace MasterPptHelper
             if(view==9) {target.Select();}
             else {window.View.GotoSlide(number);}
             if(!Preparing(c))return;
-            const string command="SlideShowFromCurrent";
             dynamic bars=commandBars ?? (object)app.CommandBars;
-            if(!(bool)bars.GetEnabledMso(command)) {Report("startFailed");return;}
+            if(!CanStartHere((object)bars)) {Report("startFailed");return;}
 
             // ExecuteMso acts on the active window, and slide IDs repeat across files.
             var latest=ReadShow(true);
@@ -799,7 +867,7 @@ namespace MasterPptHelper
             if((!Same((object)slide,(object)target) && (int)slide.SlideID!=c.Id) ||
                 (int)slide.SlideIndex!=number) {Report("stale");return;}
             // Never retry a dispatch: it may already have reached PowerPoint.
-            if(ClaimStart(c))bars.ExecuteMso(command);
+            if(ClaimStart(c))bars.ExecuteMso(FromCurrent);
         }
         void OrderMismatch()
         {
@@ -870,10 +938,13 @@ namespace MasterPptHelper
             if(index==last.Index)liveReadPending=false;
             if(index<1 || index>pages.Count) return;
             dynamic source=doc.Slides[index];
+            if(PendingStart!=null)ServicePlayback();
             int id=source.SlideID;
+            if(PendingStart!=null)ServicePlayback();
             var old=pages[index-1];
             if(id!=old.Id) {BeginOrder();return;}
             Slide updated=reader.Read(source,index,id,old);
+            initialEditorChecked=true;
             if(sorting || updated.SameContent(old)) return;
             if((int)source.SlideIndex!=index) {BeginOrder();return;}
             pages[index-1]=updated;
@@ -887,10 +958,12 @@ namespace MasterPptHelper
             // progress. Another app or a slide show can be in the foreground.
             bool active=!helperActive && (!Marshal.IsComObject((object)app) || StartupPreview.EditorForeground());
             if(!active && !editing && !masterView && checkedFocus==focus)return;
-            dynamic windows=doc.Windows;
+            dynamic windows=editorWindows ?? (object)doc.Windows;
+            if(PendingStart!=null)return;
             if((int)windows.Count==0) {checkedFocus=focus;return;}
             if(PendingStart!=null)return;
             dynamic window=windows[1];
+            if(PendingStart!=null)return;
             editorWindow=window;
             int view=window.ViewType;
             masterView=view==2 || view==12;
@@ -900,7 +973,13 @@ namespace MasterPptHelper
             int index=0;
             if(!masterView) {
                 // Sorter, notes and transient view switches can have no current slide.
-                try {index=window.View.Slide.SlideIndex;}
+                try {
+                    dynamic currentView=window.View;
+                    if(PendingStart!=null)return;
+                    dynamic current=currentView.Slide;
+                    if(PendingStart!=null)return;
+                    index=current.SlideIndex;
+                }
                 catch(COMException ex) {if(OfficeReader.IsBusy(ex))throw;}
             }
             if(edit!=index)QueueSlide(edit);
@@ -940,7 +1019,9 @@ namespace MasterPptHelper
                     else {load.Operation="waiting-file";Status("loading");}
                     return;
                 }
-                int size=doc.Slides.Count;
+                dynamic slides=doc.Slides;
+                if(PendingStart!=null)return;
+                int size=slides.Count;
                 if(!workQueue.IsEmpty)return;
                 if(!clean && saved) {
                     checkedFocus=Volatile.Read(ref focusVersion)-1;
@@ -956,8 +1037,10 @@ namespace MasterPptHelper
             if(sorting) { ReadOrder();return; }
             if(cachedVersion==null && layout!=null && !layout.Active && time>=nextVersion)
                 TryReadVersion();
-            if(commandBars==null && saved && !last.On && cachedVersion!=null && Marshal.IsComObject((object)app)) {
-                try {commandBars=app.CommandBars;} catch(COMException) { }
+            if(!startPrepared && saved && !last.On && !fullScan && urgent.Count==0 && cachedVersion!=null &&
+                Marshal.IsComObject((object)app)) {
+                PrepareStart();
+                if(!workQueue.IsEmpty)return;
             }
             // A failed read stays queued. A newly published live slide supersedes
             // an older automatic read, but never an explicit operator selection.

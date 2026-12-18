@@ -104,6 +104,7 @@ namespace MasterPptHelper
             var page=new Slide {Number=index,Id=id,SectionKey=loc.Key,Section=loc.Name};
             try {
                 dynamic tags=source.Tags;
+                checkpoint();
                 if((int)tags.Count>0) foreach(string k in Slide.TagNames) {
                     checkpoint();
                     string v=tags.Item(k);
@@ -112,6 +113,7 @@ namespace MasterPptHelper
             } catch(COMException ex) { if(IsBusy(ex)) throw; }
             var lines=new List<string>();
             dynamic shapes=source.Shapes;
+            checkpoint();
             int count=shapes.Count;
             Dictionary<int,int> order=null;
             if(old==null || old.ShapeSlots.Count==0) {
@@ -122,11 +124,17 @@ namespace MasterPptHelper
                 try {
                     dynamic shape=shapes[i];
                     int shapeId=shape.Id;
+                    checkpoint();
                     int slot=0;
                     if(old!=null) old.ShapeSlots.TryGetValue(shapeId,out slot);
                     if(slot==0 && order!=null) order.TryGetValue(i,out slot);
                     if(slot>0 && (int)shape.Type==14 && (int)shape.PlaceholderFormat.Type==2) {
-                        string text=Words.Lines((string)shape.TextFrame.TextRange.Text);
+                        checkpoint();
+                        dynamic frame=shape.TextFrame;
+                        checkpoint();
+                        dynamic range=frame.TextRange;
+                        checkpoint();
+                        string text=Words.Lines((string)range.Text);
                         page.Lyrics[slot]=text;page.ShapeSlots[shapeId]=slot;
                         lines.Add(text);
                     } else ReadShape(shape,lines,0);
