@@ -1,5 +1,10 @@
 # Local builds, test artifacts and scratch files
 /.codex-work/
+*.dpapi
+*.pfx
+*.p12
+*.key
+*.pem
 .vs/
 [Bb]in/
 [Oo]bj/

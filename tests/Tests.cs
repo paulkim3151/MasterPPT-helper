@@ -314,6 +314,14 @@ namespace MasterPptHelper
                 var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 Console.WriteLine("Client "+(IntPtr.Size*8)+"-bit CLR "+Environment.Version+" "+System.Globalization.CultureInfo.CurrentCulture.Name);
                 if(args.Length==1 && args[0]=="--compat") { Compatibility();app.Shutdown();return 0; }
+                if(args.Length==1 && args[0]=="--updates") { UpdateTests();app.Shutdown();return 0; }
+                if(args.Length==2 && args[0]=="--package") { VerifyPackage(args[1]);app.Shutdown();return 0; }
+                if(args.Length==2 && args[0]=="--upgrade") { UpgradeFixture(args[1]);app.Shutdown();return 0; }
+                if(args.Length==3 && args[0]=="--fixture-worker") {
+                    string dir=Path.Combine(work,"fixture-"+Guid.Parse(args[1]).ToString("N"));
+                    UpdateInstaller.Apply(Path.Combine(dir,"installed.exe"),dir,args[2],false,()=>true);
+                    app.Shutdown();return 0;
+                }
                 if(args.Length==2 && args[0]=="--dual") { DualLyrics(PptxReader.Read(args[1]));app.Shutdown();return 0; }
                 if(args.Length==2 && args[0]=="--languages") { FullLanguageSample(args[1]);app.Shutdown();return 0; }
                 if(args.Length==3 && args[0]=="--selection") { SelectionTests(args[1],args[2]);app.Shutdown();return 0; }

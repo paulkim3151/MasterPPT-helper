@@ -57,7 +57,7 @@ if ($HelperPath) {
     $kind = [Reflection.PortableExecutableKinds]0
     $arch = [Reflection.ImageFileMachine]::I386
     $asm.ManifestModule.GetPEKind([ref]$kind,[ref]$arch)
-    $info.HelperVersion = $asm.GetName().Version.ToString()
+    $info.HelperVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($file).ProductVersion
     $info.HelperPE = "$arch $kind"
     $info.EmbeddedUI = $asm.GetManifestResourceNames() -contains 'Window.xaml'
     $info.AssemblyReferences = ($asm.GetReferencedAssemblies().Name | Sort-Object) -join ', '

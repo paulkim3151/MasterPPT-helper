@@ -65,6 +65,7 @@ namespace MasterPptHelper
             using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Window.xaml"))
                 Window=(Window)XamlReader.Load(stream);
             Window.FontFamily=LyricFont.Default.Family;
+            Window.Title="MasterPPT Helper v"+BuildInfo.Version;
             Window.Width=Math.Max(Window.MinWidth,Math.Min(Window.Width,SystemParameters.WorkArea.Width-26));
             Window.Height=Math.Max(Window.MinHeight,Math.Min(Window.Height,SystemParameters.WorkArea.Height-28));
             if(SystemParameters.WorkArea.Width<1130 || SystemParameters.WorkArea.Height<700) Window.WindowState=WindowState.Maximized;
@@ -130,6 +131,7 @@ namespace MasterPptHelper
             };
             Window.Deactivated+=delegate {if(Model.Digits!=""){Model.Digits="";UpdateStatus();}};
             BindCommands();
+            BindUpdates();
             Localize();
             ShowDocuments(new List<Document>());
             Render();
@@ -147,6 +149,7 @@ namespace MasterPptHelper
 
         void Localize()
         {
+            UpdateBadge();
             ButtonText("UiLang",T("EN","한국어"));
             Btn("UiLang").ToolTip=T("메뉴를 영어로 표시","Switch menu language to Korean");
             Txt("SearchHint").Text=T("전체 가사 검색   Ctrl+F","Search lyrics   Ctrl+F");
@@ -316,6 +319,7 @@ namespace MasterPptHelper
         internal void ShowPlayback(int key,LiveState state)
         {
             if(!Current(key))return;
+            if(state.On)PauseUpdates();
             if(state.On && !Model.Live.On)ClearMessage();
             if(state.Session!=Model.Live.Session)scrollPaused=false;
             Model.Confirm(state);

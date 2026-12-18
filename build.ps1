@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
     [switch]$Tests,
+    [ValidateSet('dev','beta','rc','stable')][string]$Channel='dev',
+    [ValidateRange(1,2147483647)][int]$Sequence=1,
     [ValidateSet('anycpu','x86','x64')][string]$TestPlatform = 'anycpu'
 )
 $ErrorActionPreference = 'Stop'
@@ -18,6 +20,8 @@ $oldTmp = $env:TMP
 try {
     $env:TEMP = $tempDir
     $env:TMP = $tempDir
+    $versionFile=Join-Path $tempDir 'BuildInfo.g.cs'
+    $version=& "$PSScriptRoot\tools\Write-Version.ps1" -OutputFile $versionFile -Channel $Channel -Sequence $Sequence
     # WPF resolves pack URIs through <assembly>.g.resources, with lowercase keys.
     $fonts = Join-Path $tempDir 'fonts.resources'
     $writer = [System.Resources.ResourceWriter]::new($fonts)
@@ -28,14 +32,17 @@ try {
         }
     } finally { $writer.Dispose() }
     $argsForBuild = @('/nologo','/optimize+','/codepage:65001','/warn:4',
-        '/r:System.IO.Compression.dll','/r:System.Xml.Linq.dll','/r:System.Runtime.Serialization.dll','/r:System.Xaml.dll',
+        '/r:System.IO.Compression.dll','/r:System.Xml.Linq.dll','/r:System.Runtime.Serialization.dll','/r:System.Xaml.dll','/r:System.Security.dll',
+        "/resource:$src\UpdatePublicKey.xml,UpdatePublicKey.xml",
         "/r:$fx\WPF\PresentationFramework.dll","/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationCore.dll",
         "/resource:$src\Window.xaml,Window.xaml", "/resource:$src\Fonts\LICENSE.txt,Pretendard.LICENSE.txt")
     $sources = @((Get-ChildItem -LiteralPath $src -Filter '*.cs' -File).FullName)
+    $sources += $versionFile
     $app = Join-Path $releaseDir 'MasterPPT.Helper.exe'
     & $compiler @argsForBuild "/resource:$fonts,MasterPPT.Helper.g.resources" /platform:anycpu /target:winexe "/win32icon:$src\Helper.ico" "/out:$app" @sources
     if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
-    Write-Output "Built $app"
+    if (([Diagnostics.FileVersionInfo]::GetVersionInfo($app).ProductVersion.Split('+')[0]) -cne $version) {throw 'Version mismatch.'}
+    Write-Output "Built $app v$version"
     if ($Tests) {
         $testSources = @((Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'tests') -Filter '*.cs' -File).FullName)
         $testDir = $tempDir

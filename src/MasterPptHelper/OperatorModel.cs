@@ -37,6 +37,9 @@ namespace MasterPptHelper
     internal sealed class Preferences
     {
         [DataMember] public bool English;
+        [DataMember] public bool DisableUpdateChecks,DisableAutoDownload,PreviewUpdates;
+        [DataMember] public long LastUpdateCheck;
+        [DataMember] public string SkippedVersion;
         [DataMember] public int Language=10, Columns=5;
         [DataMember] public int SecondaryLanguage; // Zero keeps older settings in single-language mode.
         [DataMember] public int SidebarWidth; // Zero keeps the responsive default, including for older settings.

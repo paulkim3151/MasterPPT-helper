@@ -549,6 +549,7 @@
   </Grid>
   <Border Grid.Row="2" Background="#18212F" BorderBrush="#2C384B" BorderThickness="0,1,0,0" Padding="18,0">
    <DockPanel VerticalAlignment="Center">
+    <Button x:Name="About" DockPanel.Dock="Right" Height="26" Padding="8,0" Margin="12,0,0,0" FontSize="12"/>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center">
      <Path x:Name="ConnectionSpinner" Style="{StaticResource Spinner}" Width="12" Height="12"/>
      <TextBlock x:Name="Connection" Foreground="#8FDCC4" FontSize="13" VerticalAlignment="Center"/>

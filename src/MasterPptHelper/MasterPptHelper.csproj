@@ -22,6 +22,7 @@
     <Reference Include="System" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Core" />
+    <Reference Include="System.Security" />
     <Reference Include="System.Xml" />
     <Reference Include="System.Xaml" />
     <Reference Include="System.Xml.Linq" />
@@ -45,10 +46,19 @@
     <Compile Include="PresentationProbe.cs" />
     <Compile Include="PptxReader.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="UpdateFeed.cs" />
+    <Compile Include="UpdateInstaller.cs" />
+    <Compile Include="Updates.cs" />
+    <Compile Include="$(BaseIntermediateOutputPath)$(Configuration)\BuildInfo.g.cs" />
+    <EmbeddedResource Include="UpdatePublicKey.xml"><LogicalName>UpdatePublicKey.xml</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Fonts\LICENSE.txt"><LogicalName>Pretendard.LICENSE.txt</LogicalName></EmbeddedResource>
     <Compile Include="StartupPreview.cs" />
     <Compile Include="ViewData.cs" />
     <EmbeddedResource Include="Window.xaml"><LogicalName>Window.xaml</LogicalName></EmbeddedResource>
     <None Include="Helper.ico" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Target Name="GenerateBuildInfo" BeforeTargets="CoreCompile">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\tools\Write-Version.ps1&quot; -OutputFile &quot;$(MSBuildProjectDirectory)\$(BaseIntermediateOutputPath)$(Configuration)\BuildInfo.g.cs&quot;" />
+  </Target>
 </Project>

@@ -46,6 +46,12 @@ namespace MasterPptHelper
         DateTime nextVersion;
         bool saved,localLoaded,sorting;
         volatile bool disposed;
+        // A stale poll (blocked COM getter) must never authorize a file swap.
+        long idleUntil;
+        internal bool CanUpdate {
+            get { return !disposed && Interlocked.Read(ref idleUntil)>DateTime.UtcNow.Ticks; }
+        }
+        void InvalidateIdle() { Interlocked.Exchange(ref idleUntil,0); }
         string lastList, status="";
         LiveState last=new LiveState();
         DateTime nextDocs,nextLive,nextEdit,nextSections,nextScan;
@@ -101,7 +107,10 @@ namespace MasterPptHelper
             int key=selected;
             Send(()=>{if(Notice!=null) Notice(key,code);});
         }
-        void Status(string value) { if(value!=status) {status=value; Report(value);} }
+        void Status(string value) {
+            if(value!="ready")InvalidateIdle();
+            if(value!=status) {status=value; Report(value);}
+        }
         void Safe(Action work)
         {
             try { work(); }
@@ -148,6 +157,7 @@ namespace MasterPptHelper
         }
         void Clear()
         {
+            InvalidateIdle();
             CancelRead();
             selected=session=scan=edit=0;doc=show=null;
             last=new LiveState();pages.Clear();urgent.Clear();order=null;sorting=false;
@@ -493,6 +503,7 @@ namespace MasterPptHelper
         public void Command(Request command)
         {
             if(command==null) return;
+            InvalidateIdle();
             Queue(delegate {
                 if(command.Document!=selected || doc==null) return;
                 try { Execute(command); }
@@ -507,6 +518,9 @@ namespace MasterPptHelper
         {
             dynamic windows=app.SlideShowWindows;
             int count=windows.Count;
+            if(count==0 && status=="ready" && !sorting && pendingRead==null)
+                Interlocked.Exchange(ref idleUntil,DateTime.UtcNow.AddSeconds(1).Ticks);
+            else InvalidateIdle();
             object match=null;
             for(int i=1;i<=count;i++) {
                 dynamic w=windows[i];

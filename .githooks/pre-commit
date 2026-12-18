@@ -1,13 +1,13 @@
 #!/bin/sh
 # Check the index even for files staged with git add -f. Treat renames as
 # delete + add so removing a document is allowed and its new name is checked.
-for ext in ppt pptx pptm pps ppsx ppsm pot potx potm xls xlsx xlsm xlsb xlt xltx xltm
+for ext in ppt pptx pptm pps ppsx ppsm pot potx potm xls xlsx xlsm xlsb xlt xltx xltm dpapi pfx p12 key pem
 do
     set -- "$@" ":(glob,icase)**/*.$ext"
 done
 
 blocked=$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=AMT -- "$@") || exit 1
 if [ -n "$blocked" ]; then
-    printf '%s\n' '커밋 차단: PowerPoint·Excel 원본 파일을 스테이징에서 제외하세요.' "$blocked" >&2
+    printf '%s\n' '커밋 차단: PowerPoint·Excel 원본이나 서명 키를 스테이징에서 제외하세요.' "$blocked" >&2
     exit 1
 fi

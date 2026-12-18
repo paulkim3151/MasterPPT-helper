@@ -9,4 +9,4 @@ PowerPoint 예배 가사 송출을 위한 Windows 도구. MasterPPT 문서의 �
 - PPT·Excel 원본은 로컬에만 보관
 - 커밋 전 검사 `git config --local core.hooksPath .githooks`
 
-[설계 기록](docs/MasterPPT-Helper.md) · [호환성 및 테스트](docs/compatibility.md) · [Pretendard 라이선스](src/MasterPptHelper/Fonts/LICENSE.txt)
+[설계 기록](docs/MasterPPT-Helper.md) · [버전과 배포](docs/releases.md) · [호환성 및 테스트](docs/compatibility.md) · [Pretendard 라이선스](src/MasterPptHelper/Fonts/LICENSE.txt)
