@@ -174,6 +174,21 @@ namespace MasterPptHelper
         }
     }
 
+    // Shared by slides using the same saved layout. Layout shape IDs are
+    // independent of the shape IDs on an individual slide.
+    internal sealed class SavedLayout
+    {
+        public sealed class Body
+        {
+            public int Slot;
+            public double Left,Top;
+        }
+        public int PlaceholderCount;
+        public readonly HashSet<int> Slots=new HashSet<int>();
+        public readonly Dictionary<int,Body> Bodies=new Dictionary<int,Body>();
+        public bool Complete=true;
+    }
+
     // Snapshots are published to the UI only after their dictionaries have been filled.
     internal sealed class Slide
     {
@@ -191,6 +206,7 @@ namespace MasterPptHelper
             searchText=string.Join("\n",fields.Select(Words.Clean).Where(t=>t.Length!=0));
         }
         public bool Pending;
+        public SavedLayout Layout;
         public Dictionary<int,string> Lyrics = new Dictionary<int,string>();
         public Dictionary<int,int> ShapeSlots = new Dictionary<int,int>();
         public Dictionary<string,string> Tags = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);

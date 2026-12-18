@@ -34,7 +34,7 @@ namespace MasterPptHelper
             if(Model.Live.On)return UpdateState.Presenting;
             if(Model.Target!=null) {
                 var state=bridge.UpdateAvailability;
-                if(state==UpdateState.Ready && status!="ready")return UpdateState.Unknown;
+                if(state==UpdateState.Ready && status!="ready" && status!="watch" && status!="master")return UpdateState.Unknown;
                 return state;
             }
             if(DateTime.UtcNow>=nextProcessCheck) {

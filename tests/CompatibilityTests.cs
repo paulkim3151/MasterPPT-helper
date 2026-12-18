@@ -351,6 +351,46 @@ namespace MasterPptHelper
                 }
             }
         }
+        static bool MergeShowReads()
+        {
+            using(var entered=new ManualResetEventSlim())
+            using(var resume=new ManualResetEventSlim()) {
+                var host=new SelectionHost();
+                var view=new LoadingShow{Host=host,State=1};
+                var table=new PausedTable{Entered=entered,Resume=resume,View=view};
+                var slides=Enumerable.Range(1,4).Select(n=>new {
+                    SlideID=300+n,SlideIndex=n,Tags=new OneBased(),
+                    Shapes=n==1 ? new OneBased(new {Id=1,Type=19,HasTable=-1,Table=table}) : new OneBased()
+                }).ToArray();
+                view.Slides=new OneBased(slides);
+                var doc=new MasterDocument{Saved=0,Slides=view.Slides,Windows=new OneBased(new Editor{ViewType=2})};
+                host.Presentations=new OneBased(doc);
+                host.SlideShowWindows=new OneBased(new {Presentation=doc,View=view});
+                using(var bridge=new PowerPointBridge(System.Windows.Threading.Dispatcher.CurrentDispatcher,()=>host,
+                    (path,token)=>Enumerable.Range(1,4).Select(SampleSlide).ToList())) {
+                    int document=0,session=0;
+                    var shown=new List<int>();
+                    var changed=new List<int>();
+                    bridge.Documents+=items=>{document=items.Single().Key;bridge.Select(document);};
+                    bridge.Playback+=(key,state)=>{session=state.Session;shown.Add(state.Index);};
+                    bridge.Changed+=(key,page)=>changed.Add(page.Number);
+                    try {
+                        Await(()=>entered.IsSet && session!=0,"first live read in progress");
+                        // Queue moves during the table read. The explicit request for
+                        // slide 3 must survive even after the show reaches slide 4.
+                        for(int n=2;n<=4;n++) {
+                            bridge.Command(new Request{Document=document,Session=session,Kind=ActionKind.Move,
+                                Id=300+n,ExpectedNumber=n});
+                            if(n==3)bridge.Prioritize(n);
+                        }
+                        resume.Set();
+                        Await(()=>changed.Contains(4),"latest slide checked after nested moves");
+                        Check(shown.SequenceEqual(new[]{1,2,3,4}),"all three moves reach the show");
+                        return changed.SequenceEqual(new[]{1,3,4});
+                    } finally {resume.Set();}
+                }
+            }
+        }
         static bool LiveDuringLoad()
         {
             var slides=new OneBased(new {SlideID=301,SlideIndex=1},new {SlideID=302,SlideIndex=2});
@@ -660,6 +700,8 @@ namespace MasterPptHelper
             Edge("defer and cache version per Office connection",DeferredVersion);
             Edge("control a running show during initial file read",LiveDuringLoad);
             Edge("playback between cells preserves the complete slide",PlaybackDuringScan);
+            Edge("only pending live reads merge, explicit priority survives",MergeShowReads);
+            Edge("master placement and mixed edits",MasterPlacement);
             Edge("load progress, heartbeat, errors and cancellation",LoadProgress);
             Edge("retry an initial PowerPoint busy response",RetryLoad);
             Edge("protect preview targets when live slides moved",PreviewTargets);

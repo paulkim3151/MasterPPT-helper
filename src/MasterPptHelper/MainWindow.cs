@@ -434,6 +434,8 @@ namespace MasterPptHelper
                 (Model.Digits!="" || Model.Query!="" || search.IsKeyboardFocusWithin ? T("Esc  취소","Esc  Cancel") :
                     l.On?T("Esc  쇼 종료","Esc  End show"):T("F5  쇼 시작","F5  Start show"));
             string state=status=="ready"?T("연결됨","Connected"):status=="loading"?T("불러오는 중","Loading"):
+                status=="master"?T("연결됨 · 마스터 편집 중","Connected · Editing master"):
+                status=="watch"?T("연결됨 · 변경 확인 중","Connected · Checking changes"):
                 status=="sync"?T("동기화 중","Syncing"):status=="busy"?T("응답 대기","Busy"):T("재연결 중","Reconnecting");
             if(progress!=null && !WaitingForSlides) {
                 // Keep existing cards and controls available during refresh.

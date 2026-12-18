@@ -16,7 +16,7 @@ namespace MasterPptHelper
             R="http://schemas.openxmlformats.org/officeDocument/2006/relationships",
             A="http://schemas.openxmlformats.org/drawingml/2006/main",
             P14="http://schemas.microsoft.com/office/powerpoint/2010/main";
-        readonly Dictionary<string,HashSet<int>> layouts=new Dictionary<string,HashSet<int>>();
+        readonly Dictionary<string,SavedLayout> layouts=new Dictionary<string,SavedLayout>();
         readonly ZipArchive archive;
         long remaining=160L*1024*1024;
         PptxReader(ZipArchive zip) { archive=zip; }
@@ -66,17 +66,31 @@ namespace MasterPptHelper
             var ph=shape.Descendants(P+"ph").FirstOrDefault();
             return ph==null || (string)ph.Attribute("type")!="body" ? 0 : Words.Number((string)ph.Attribute("idx"));
         }
-        HashSet<int> Layout(string path)
+        SavedLayout Layout(string path)
         {
-            HashSet<int> slots;
-            if(layouts.TryGetValue(path,out slots)) return slots;
-            slots=new HashSet<int>();
-            layouts[path]=slots;
+            SavedLayout layout;
+            if(layouts.TryGetValue(path,out layout)) return layout;
+            layout=new SavedLayout();
             foreach(var s in Xml(path).Descendants(P+"sp")) {
+                var ph=s.Descendants(P+"ph").FirstOrDefault();
+                if(ph==null)continue;
+                layout.PlaceholderCount++;
+                if((string)ph.Attribute("type")!="body")continue;
                 int idx=Index(s);
-                if(idx>0 && Slot.Matches(idx,Text(s))) slots.Add(idx);
+                int id=Words.Number((string)s.Descendants(P+"cNvPr").Attributes("id").FirstOrDefault());
+                var off=s.Elements(P+"spPr").Elements(A+"xfrm").Elements(A+"off").FirstOrDefault();
+                long x,y;
+                if(idx<=0 || !Slot.Matches(idx,Text(s)) || !layout.Slots.Add(idx) ||
+                    id==0 || layout.Bodies.ContainsKey(id) || off==null ||
+                    !long.TryParse((string)off.Attribute("x"),out x) || !long.TryParse((string)off.Attribute("y"),out y)) {
+                    layout.Complete=false;
+                    continue;
+                }
+                // DrawingML uses EMUs, PowerPoint exposes points.
+                layout.Bodies.Add(id,new SavedLayout.Body{Slot=idx,Left=x/12700.0,Top=y/12700.0});
             }
-            return slots;
+            layouts[path]=layout;
+            return layout;
         }
         Slide ReadSlide(string part,int id,int number)
         {
@@ -87,9 +101,8 @@ namespace MasterPptHelper
             var relations=new Dictionary<string,string>();
             try {relations=Refs(part);} catch(InvalidDataException) {} catch(XmlException) {}
             string path;
-            var slots=new HashSet<int>();
             if(relations.TryGetValue("layout",out path)) {
-                try {slots=Layout(path);} catch(InvalidDataException) {} catch(XmlException) {}
+                try {slide.Layout=Layout(path);} catch(InvalidDataException) {} catch(XmlException) {}
             }
             var tag=root.Elements(P+"custDataLst").Elements(P+"tags").FirstOrDefault();
             if(tag!=null && relations.TryGetValue((string)tag.Attribute(R+"id")??"",out path)) {
@@ -105,7 +118,7 @@ namespace MasterPptHelper
                 string text=Text(s);
                 if(text.Length!=0) fields.Add(text);
                 var idx=Index(s);
-                if(!slots.Contains(idx)) continue;
+                if(slide.Layout==null || !slide.Layout.Slots.Contains(idx)) continue;
                 var name=s.Descendants(P+"cNvPr").FirstOrDefault();
                 if(name==null) continue;
                 int shapeId=Words.Number((string)name.Attribute("id"));

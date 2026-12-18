@@ -314,6 +314,7 @@ namespace MasterPptHelper
                 var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 Console.WriteLine("Client "+(IntPtr.Size*8)+"-bit CLR "+Environment.Version+" "+System.Globalization.CultureInfo.CurrentCulture.Name);
                 if(args.Length==1 && args[0]=="--compat") { Compatibility();app.Shutdown();return 0; }
+                if(args.Length==2 && args[0]=="--office-master") { OfficeMaster(args[1]);app.Shutdown();return 0; }
                 if(args.Length==1 && args[0]=="--updates") { UpdateTests();app.Shutdown();return 0; }
                 if(args.Length==2 && args[0]=="--package") { VerifyPackage(args[1]);app.Shutdown();return 0; }
                 if(args.Length==2 && args[0]=="--upgrade") { UpgradeFixture(args[1]);app.Shutdown();return 0; }
