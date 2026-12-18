@@ -35,7 +35,14 @@ MasterDB의 `Part` 열에서 구간 첫 행에만 코드를 입력합니다. Exc
 
 ## 가사 언어와 글꼴
 
-가사 메뉴에는 현재 문서에서 인식한 언어와 독음이 최대 53개까지 표시됩니다. 한국어와 영어를 차례로 맨 위에 두고, 구분선 아래는 한국어 UI에서 가나다순, 영어 UI에서 알파벳순으로 정렬합니다. UI 언어를 바꿔도 선택한 가사 언어와 송출 위치는 유지됩니다. 선택한 언어의 가사가 비어 있으면 카드에 ‘해당 언어 가사 없음’이 표시됩니다.
+**가사 언어** 버튼을 누르고 주 언어와 보조 언어를 고른 뒤 **적용**을 누릅니다. 예를 들어 한국어와 영어를 선택하면 카드 위에는 한국어, 아래에는 영어가 표시됩니다. **⇅**로 순서를 바꿀 수 있습니다. **취소** 또는 Esc로 변경을 취소합니다. 목록이 펼쳐져 있으면 Esc로 목록부터 닫습니다.
+
+- **한 언어**가 기본입니다. 보조 언어를 **없음**으로 설정하면 기존 카드 높이로 돌아갑니다.
+- **두 언어**를 선택하면 열 수를 유지하면서 카드 전체 높이를 30% 늘립니다. 좁은 카드에서 생략된 가사는 카드에 마우스를 올려 확인합니다. 파트 버튼에 마우스를 올리면 해당 구간 첫 장의 가사가 표시됩니다.
+- 한쪽 번역만 빠지면 해당 위치에 ‘영어 없음’처럼 표시합니다. 두 언어가 모두 비어 있으면 안내를 한 번만 표시합니다. 원본의 빈 슬라이드는 그대로 유지합니다.
+- 저장한 보조 언어가 다른 문서에서 인식되지 않으면 해당 문서에서는 한 언어만 표시합니다. 원래 문서로 돌아오면 저장한 조합이 복원됩니다.
+
+가사 메뉴에는 현재 문서에서 인식한 언어와 독음이 최대 53개까지 표시됩니다. 한국어와 영어를 차례로 맨 위에 두고, 구분선 아래는 한국어 UI에서 가나다순, 영어 UI에서 알파벳순으로 정렬합니다. UI 언어를 바꿔도 선택한 가사 언어와 송출 위치는 유지됩니다.
 
 EXE에 Pretendard Regular·SemiBold·Bold 세 굵기를 포함합니다. 별도로 설치할 필요가 없습니다. [글꼴 저작권 및 SIL OFL 1.1](src/MasterPptHelper/Fonts/LICENSE.txt)은 `MasterPPT.Helper.exe --licenses`로도 볼 수 있습니다.
 
@@ -175,6 +182,7 @@ C#과 WPF, .NET Framework 4.8을 사용합니다. 기본 빌드는 Windows Power
 $tagged = 'C:\src\excel2ppt\.codex-work\MasterPPT-48songs-Tags.pptx'
 $legacy = '.\★Wsongs_SMC+HSC_MasterPPT_261205.pptx'
 .\.codex-work\build\HelperTests.exe $tagged $legacy
+.\.codex-work\build\HelperTests.exe --dual $legacy
 .\.codex-work\build\HelperTests.exe --edges $tagged $legacy
 .\.codex-work\build\HelperTests.exe --selection $tagged $legacy
 ~~~

@@ -77,6 +77,13 @@
     </Setter.Value>
    </Setter>
   </Style>
+  <Style x:Key="LanguageItem" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Divider}" Value="True">
+     <Setter Property="BorderThickness" Value="0,1,0,0"/>
+    </DataTrigger>
+   </Style.Triggers>
+  </Style>
   <Style TargetType="ComboBox">
    <Setter Property="Foreground" Value="#F2F6FA"/>
    <Setter Property="Height" Value="36"/>
@@ -174,6 +181,32 @@
     </Setter.Value>
    </Setter>
   </Style>
+  <DataTemplate x:Key="PairTip">
+   <StackPanel MaxWidth="520">
+    <TextBlock Text="{Binding PrimaryLabel}" FontSize="12" FontWeight="SemiBold" Margin="0,4,0,1"/>
+    <TextBlock Text="{Binding Primary}" TextWrapping="Wrap" FontFamily="{Binding PrimaryFont.Family}"
+               FontSize="{Binding PrimaryFont.TipSize}" FlowDirection="{Binding PrimaryFont.Direction}"/>
+    <TextBlock Text="{Binding SecondaryLabel}" FontSize="12" FontWeight="SemiBold" Margin="0,7,0,1"/>
+    <TextBlock Text="{Binding Secondary}" TextWrapping="Wrap" FontFamily="{Binding SecondaryFont.Family}"
+               FontSize="{Binding SecondaryFont.TipSize}" FlowDirection="{Binding SecondaryFont.Direction}"/>
+   </StackPanel>
+  </DataTemplate>
+  <Style x:Key="CardTip" TargetType="ToolTip" BasedOn="{StaticResource LyricTip}">
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding HasPair}" Value="True">
+     <Setter Property="ContentTemplate">
+      <Setter.Value>
+       <DataTemplate>
+        <StackPanel>
+         <TextBlock Text="{Binding TipHeading}"/>
+         <ContentPresenter Content="{Binding Pair}" ContentTemplate="{StaticResource PairTip}"/>
+        </StackPanel>
+       </DataTemplate>
+      </Setter.Value>
+     </Setter>
+    </DataTrigger>
+   </Style.Triggers>
+  </Style>
   <DataTemplate x:Key="NavEntry">
    <Grid Margin="10,9">
     <Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -197,17 +230,32 @@
      <DataTemplate>
       <Button Tag="{Binding}" Height="{Binding Height}" Margin="5,0" Cursor="Hand" Focusable="False"
               AutomationProperties.Name="{Binding Tip}">
-       <Button.ToolTip><ToolTip Style="{StaticResource LyricTip}"/></Button.ToolTip>
+       <Button.ToolTip><ToolTip Style="{StaticResource CardTip}"/></Button.ToolTip>
        <Button.Template>
         <ControlTemplate TargetType="Button">
          <Grid>
           <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="27"/></Grid.RowDefinitions>
           <Border x:Name="card" Background="#080C13" BorderThickness="1" BorderBrush="#354255" CornerRadius="8" Padding="10,7">
-           <Viewbox StretchDirection="DownOnly" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+           <Grid>
+           <Viewbox x:Name="single" StretchDirection="DownOnly" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
             <TextBlock x:Name="lyric" Text="{Binding Text}" FontFamily="{Binding Typeface.Family}"
                        FontWeight="{Binding Typeface.CardWeight}" FontSize="{Binding Font}"
                        Foreground="#F7F9FD" TextAlignment="Center" FlowDirection="{Binding Typeface.Direction}"/>
            </Viewbox>
+           <Grid x:Name="pairArea" Visibility="Collapsed">
+            <!-- Wrap to the available card width before fitting the two blocks vertically. -->
+            <Viewbox StretchDirection="DownOnly" VerticalAlignment="Center">
+             <StackPanel Width="{Binding ActualWidth,ElementName=pairArea}" MinWidth="100">
+              <TextBlock x:Name="primaryLyric" Text="{Binding Pair.Primary}" TextWrapping="Wrap" TextAlignment="Center"
+                         FontFamily="{Binding Pair.PrimaryFont.Family}" FontWeight="{Binding Pair.PrimaryFont.CardWeight}"
+                         FlowDirection="{Binding Pair.PrimaryFont.Direction}" FontSize="{Binding Font}" Foreground="#F7F9FD"/>
+              <TextBlock x:Name="secondaryLyric" Text="{Binding Pair.Secondary}" TextWrapping="Wrap" TextAlignment="Center"
+                         FontFamily="{Binding Pair.SecondaryFont.Family}" FontWeight="Normal" Margin="0,9,0,0"
+                         FlowDirection="{Binding Pair.SecondaryFont.Direction}" FontSize="{Binding SecondarySize}" Foreground="#B4C7E3"/>
+             </StackPanel>
+            </Viewbox>
+           </Grid>
+           </Grid>
           </Border>
           <Border x:Name="band" Grid.Row="1" Margin="0,3,0,0" CornerRadius="5" Padding="8,0" Background="Transparent">
            <Grid x:Name="bandArea">
@@ -259,6 +307,26 @@
            <Setter TargetName="status" Property="Padding" Value="1,0"/>
           </DataTrigger>
           <DataTrigger Binding="{Binding Mark}" Value=""><Setter TargetName="status" Property="Visibility" Value="Collapsed"/></DataTrigger>
+          <DataTrigger Binding="{Binding HasPair}" Value="True">
+           <Setter TargetName="single" Property="Visibility" Value="Collapsed"/>
+           <Setter TargetName="pairArea" Property="Visibility" Value="Visible"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding CompactPair}" Value="True">
+           <Setter TargetName="primaryLyric" Property="TextTrimming" Value="CharacterEllipsis"/>
+           <Setter TargetName="secondaryLyric" Property="TextTrimming" Value="CharacterEllipsis"/>
+           <Setter TargetName="primaryLyric" Property="MaxHeight" Value="40"/>
+           <Setter TargetName="secondaryLyric" Property="MaxHeight" Value="34"/>
+           <Setter TargetName="secondaryLyric" Property="Margin" Value="0,4,0,0"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Pair.MissingPrimary}" Value="True">
+           <Setter TargetName="primaryLyric" Property="Foreground" Value="#8999B0"/>
+           <Setter TargetName="primaryLyric" Property="FontSize" Value="13"/>
+           <Setter TargetName="primaryLyric" Property="FontWeight" Value="Normal"/>
+          </DataTrigger>
+          <DataTrigger Binding="{Binding Pair.MissingSecondary}" Value="True">
+           <Setter TargetName="secondaryLyric" Property="Foreground" Value="#8999B0"/>
+           <Setter TargetName="secondaryLyric" Property="FontSize" Value="13"/>
+          </DataTrigger>
           <DataTrigger Binding="{Binding Muted}" Value="True"><Setter TargetName="lyric" Property="Foreground" Value="#8999B0"/><Setter TargetName="lyric" Property="FontWeight" Value="Normal"/></DataTrigger>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="card" Property="BorderBrush" Value="#8BA9D0"/><Setter TargetName="card" Property="Background" Value="#121B28"/></Trigger>
           <DataTrigger Binding="{Binding Kind}" Value="focus"><Setter TargetName="card" Property="BorderBrush" Value="#86AAEA"/><Setter TargetName="card" Property="BorderThickness" Value="2"/></DataTrigger>
@@ -427,21 +495,21 @@
     <DockPanel x:Name="BoardToolbar" DockPanel.Dock="Top" Margin="5,2,8,8">
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
       <TextBlock x:Name="LanguageLabel" Foreground="#C2CEDC" FontWeight="SemiBold" FontSize="13"
-                 Margin="0,0,5,0" VerticalAlignment="Center" Visibility="{Binding Visibility,ElementName=Language}"/>
-      <ComboBox x:Name="Language" Margin="4,0,9,0" DisplayMemberPath="Label" SelectedValuePath="Id"
-                TextSearch.TextPath="Label" AutomationProperties.LabeledBy="{Binding ElementName=LanguageLabel}">
-       <ComboBox.ItemContainerStyle>
-        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
-         <Style.Triggers>
-          <DataTrigger Binding="{Binding Divider}" Value="True">
-           <Setter Property="BorderThickness" Value="0,1,0,0"/>
-          </DataTrigger>
-         </Style.Triggers>
-        </Style>
-       </ComboBox.ItemContainerStyle>
-      </ComboBox>
+                 Margin="0,0,5,0" VerticalAlignment="Center" Visibility="{Binding Visibility,ElementName=LanguageMenu}"/>
+      <Button x:Name="LanguageMenu" Margin="4,0,9,0" Height="36" Padding="9,0" Background="#111925"
+              FontWeight="Normal" AutomationProperties.LabeledBy="{Binding ElementName=LanguageLabel}">
+       <DockPanel VerticalAlignment="Center">
+        <TextBlock DockPanel.Dock="Right" Text="▾" Foreground="{StaticResource Dim}" Margin="6,0,0,0"/>
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <TextBlock x:Name="LanguageSummary" TextTrimming="CharacterEllipsis" TextAlignment="Right"/>
+         <TextBlock x:Name="LanguagePlus" Grid.Column="1" Text=" + "/>
+         <TextBlock x:Name="SecondarySummary" Grid.Column="2" TextTrimming="CharacterEllipsis"/>
+        </Grid>
+       </DockPanel>
+      </Button>
       <Border Width="1" Height="21" Background="#334155" Margin="4,0,13,0" VerticalAlignment="Center"
-              Visibility="{Binding Visibility,ElementName=Language}"/>
+              Visibility="{Binding Visibility,ElementName=LanguageMenu}"/>
       <Button x:Name="ZoomOut" Width="34" Height="35" Padding="0" FontSize="18" Content="−"/>
       <TextBlock x:Name="ZoomLabel" Width="53" TextAlignment="Center" VerticalAlignment="Center" FontSize="13"/>
       <Button x:Name="ZoomIn" Width="34" Height="35" Padding="0" FontSize="17" Content="+"/>
@@ -495,5 +563,32 @@
     <TextBlock x:Name="Help" Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis" FontSize="13" VerticalAlignment="Center"/>
    </DockPanel>
   </Border>
+  <Grid x:Name="LanguageOverlay" Grid.RowSpan="3" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+   <Border x:Name="LanguageDismiss" Background="Transparent"/>
+   <Border x:Name="LanguagePanel" Width="340" HorizontalAlignment="Left" VerticalAlignment="Top"
+           BorderBrush="#475972" BorderThickness="1" CornerRadius="8" Background="#1E2939" Padding="15">
+    <StackPanel>
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="86"/><ColumnDefinition/><ColumnDefinition Width="42"/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="8"/><RowDefinition/></Grid.RowDefinitions>
+      <TextBlock x:Name="PrimaryLabel" VerticalAlignment="Center"/>
+      <TextBlock x:Name="SecondaryLabel" Grid.Row="2" VerticalAlignment="Center"/>
+      <ComboBox x:Name="Language" Grid.Column="1" DisplayMemberPath="Label" SelectedValuePath="Id"
+                ItemContainerStyle="{StaticResource LanguageItem}" TextSearch.TextPath="Label"
+                AutomationProperties.LabeledBy="{Binding ElementName=PrimaryLabel}"/>
+      <ComboBox x:Name="SecondaryLanguage" Grid.Column="1" Grid.Row="2" DisplayMemberPath="Label" SelectedValuePath="Id"
+                ItemContainerStyle="{StaticResource LanguageItem}" TextSearch.TextPath="Label"
+                AutomationProperties.LabeledBy="{Binding ElementName=SecondaryLabel}"/>
+      <Button x:Name="SwapLanguages" Grid.Column="2" Grid.RowSpan="3" Margin="8,0,0,0" Padding="0" Height="36"
+              Content="⇅" FontFamily="Segoe UI Symbol" FontSize="20" AutomationProperties.Name="{Binding ToolTip,RelativeSource={RelativeSource Self}}"/>
+     </Grid>
+     <TextBlock x:Name="LanguageHint" Margin="0,10,0,0" TextWrapping="Wrap" Foreground="#B4C7E3" FontSize="13"/>
+     <StackPanel Orientation="Horizontal" Margin="0,14,0,0" HorizontalAlignment="Right">
+      <Button x:Name="CancelLanguages" MinWidth="72"/>
+      <Button x:Name="ApplyLanguages" MinWidth="72" Margin="8,0,0,0" Background="#133A33" Foreground="#89F3CD" BorderBrush="#307363"/>
+     </StackPanel>
+    </StackPanel>
+   </Border>
+  </Grid>
  </Grid>
 </Window>

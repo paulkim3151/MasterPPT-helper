@@ -53,7 +53,7 @@ namespace MasterPptHelper
                 JsonFile.Write(path,settings);
                 Render(v,"sidebar-small",853,392);
                 Check(column.ActualWidth==233 && settings.SidebarWidth==344,"small window clamps without replacing preference");
-                foreach(var name in new[]{"SidebarSplitter","Opening","LanguageLabel","Language","ZoomIn","Black","Board"})
+                foreach(var name in new[]{"SidebarSplitter","Opening","LanguageLabel","LanguageMenu","ZoomIn","Black","Board"})
                     Check(InFrame(root,(FrameworkElement)v.Window.FindName(name)),name+" fits at small size");
                 Click(v,"UiLang");
                 Render(v,"sidebar-small-en",853,392);

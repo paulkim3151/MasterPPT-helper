@@ -23,7 +23,7 @@ namespace MasterPptHelper
         public readonly Window Window;
         internal readonly OperatorModel Model;
         readonly PowerPointBridge bridge;
-        readonly ComboBox docs, language;
+        readonly ComboBox docs, language, secondary;
         readonly ListBox nav,board;
         readonly TextBox search;
         readonly ObservableCollection<CardRow> rows=new ObservableCollection<CardRow>();
@@ -36,7 +36,7 @@ namespace MasterPptHelper
         CancellationTokenSource preload;
         StartupPreview early;
         string discoveryHint;
-        bool rendering,listing,wasConnected,settingDocs,composing,saving;
+        bool listing,wasConnected,settingDocs,composing,saving;
         int tab,setIndex=-1,columns=5;
         string status="ready",toastText="";
         bool numberWarning;
@@ -69,6 +69,7 @@ namespace MasterPptHelper
             Window.Height=Math.Max(Window.MinHeight,Math.Min(Window.Height,SystemParameters.WorkArea.Height-28));
             if(SystemParameters.WorkArea.Width<1130 || SystemParameters.WorkArea.Height<700) Window.WindowState=WindowState.Maximized;
             docs=Get<ComboBox>("Documents");language=Get<ComboBox>("Language");
+            secondary=Get<ComboBox>("SecondaryLanguage");
             nav=Get<ListBox>("Nav");board=Get<ListBox>("Board");search=Get<TextBox>("Search");
             board.ItemsSource=rows;
             resize=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(90)};
@@ -98,7 +99,7 @@ namespace MasterPptHelper
             };
             Get<DockPanel>("BoardToolbar").SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
                 // Reserve space for the song actions, localized label and zoom controls.
-                language.Width=Math.Min(156,Math.Max(100,args.NewSize.Width-480));
+                Btn("LanguageMenu").Width=Math.Min(156,Math.Max(100,args.NewSize.Width-480));
             };
             board.SizeChanged+=delegate(object sender,SizeChangedEventArgs args) {
                 if(args.WidthChanged){resize.Stop();resize.Start();}
@@ -121,14 +122,8 @@ namespace MasterPptHelper
                 StartPreload();
             }
             docs.SelectionChanged+=delegate {if(!settingDocs) Select(docs.SelectedItem as Document);};
-            language.SelectionChanged+=delegate {
-                var choice=language.SelectedItem as LanguageOption;
-                if(rendering || choice==null)return;
-                Model.Settings.Language=choice.Id;
-                BuildRows();UpdateParts();Scroll();SaveSettings();
-            };
+            BindLanguageMenu();
             docs.DropDownClosed+=delegate {FocusBoard();};
-            language.DropDownClosed+=delegate {FocusBoard();};
             Window.Closed+=delegate {
                 resize.Stop();toast.Stop();StopProgress();StopPreload();
                 if(bridge!=null)bridge.Dispose();
@@ -173,8 +168,11 @@ namespace MasterPptHelper
             Btn("CancelCue").ToolTip=T("입력 또는 예약 취소","Cancel input or cue");
             Btn("Up").ToolTip=T("위로","Move up");Btn("Down").ToolTip=T("아래로","Move down");
             Txt("LanguageLabel").Text=T("가사 언어","Lyric language");
-            language.ToolTip=T("운영 화면에 표시할 가사 언어를 선택합니다.\n송출 중인 PowerPoint 화면에는 영향을 주지 않습니다.",
-                "Choose the lyric language for the operator view.\nThis does not change the PowerPoint slide show.");
+            Txt("PrimaryLabel").Text=T("주 언어","Primary");
+            Txt("SecondaryLabel").Text=T("보조 언어","Secondary");
+            Btn("SwapLanguages").ToolTip=T("두 언어 순서 바꾸기","Swap languages");
+            ButtonText("ApplyLanguages",T("적용","Apply"));
+            ButtonText("CancelLanguages",T("취소","Cancel"));
             Get<GridSplitter>("SidebarSplitter").ToolTip=T("드래그로 사이드바 너비 조절 · 더블클릭으로 기본 너비 복원",
                 "Drag to resize the sidebar. Double-click to restore the default width.");
         }
@@ -408,11 +406,8 @@ namespace MasterPptHelper
 
         void Render()
         {
-            rendering=true;
-            language.ItemsSource=LanguageOption.Build(Model.Deck.Languages,En);
-            language.SelectedValue=Model.Language;
-            Visible("Language",language.Items.Count>0);
-            rendering=false;BuildRows();UpdateNavigation();UpdateStatus();
+            RefreshLanguages();
+            BuildRows();UpdateNavigation();UpdateStatus();
             Scroll();
         }
         void BuildRows()
@@ -585,6 +580,14 @@ namespace MasterPptHelper
                 button.BorderBrush=Color(here?"#49CDA2":"#2C384A");
                 button.FontWeight=here?FontWeights.Bold:FontWeights.SemiBold;
                 var tip=(ToolTip)button.ToolTip;
+                var pair=LyricPair.Create(Model,p,Model.Language,Model.SecondaryLanguage);
+                tip.ContentTemplate=pair==null?null:(DataTemplate)Window.Resources["PairTip"];
+                if(pair!=null) {
+                    tip.FontFamily=LyricFont.Default.Family;
+                    tip.FlowDirection=FlowDirection.LeftToRight;
+                    tip.Content=pair;
+                    continue;
+                }
                 var font=p.Lyric(Model.Language)=="" ? LyricFont.Default : LyricFont.For(Model.Language);
                 tip.FontFamily=font.Family;
                 tip.FlowDirection=font.Direction;

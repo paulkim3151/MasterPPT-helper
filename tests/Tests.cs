@@ -265,10 +265,9 @@ namespace MasterPptHelper
             Check(standby.Visibility==Visibility.Visible && standby.Text=="42번부터 시작","visible standby start number");
             KeyPress(v,Key.D7);KeyPress(v,Key.D5);KeyPress(v,Key.Back);KeyPress(v,Key.Escape);
             Check(v.Model.FocusNumber==42 && v.Model.Digits=="","cancel numeric input");
-            var picker=(ComboBox)v.Window.FindName("Language");
-            picker.SelectedIndex=1;
+            SetLanguage(v,11);
             Check(v.Model.Caption(tagged[41])==tagged[41].Lyric(11),"operator language change");
-            picker.SelectedIndex=0;
+            SetLanguage(v,10);
             foreach(var n in new[]{1,39,648,54,667}) {
                 v.Model.FocusNumber=n;
                 Click(v,"Add");
@@ -291,7 +290,7 @@ namespace MasterPptHelper
             v.ShowPlayback(10,v.Model.Live);
             Pump(4100);
             Render(v,"live",1512,905);
-            picker.SelectedValue=11;
+            SetLanguage(v,11);
             var search=(TextBox)v.Window.FindName("Search");
             var paste=new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText,"아바 아바 아바\r\n온 세상의 왕"),false,DataFormats.UnicodeText);
             search.RaiseEvent(paste);
@@ -315,6 +314,7 @@ namespace MasterPptHelper
                 var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 Console.WriteLine("Client "+(IntPtr.Size*8)+"-bit CLR "+Environment.Version+" "+System.Globalization.CultureInfo.CurrentCulture.Name);
                 if(args.Length==1 && args[0]=="--compat") { Compatibility();app.Shutdown();return 0; }
+                if(args.Length==2 && args[0]=="--dual") { DualLyrics(PptxReader.Read(args[1]));app.Shutdown();return 0; }
                 if(args.Length==2 && args[0]=="--languages") { FullLanguageSample(args[1]);app.Shutdown();return 0; }
                 if(args.Length==3 && args[0]=="--selection") { SelectionTests(args[1],args[2]);app.Shutdown();return 0; }
                 if(args.Length==3 && args[0]=="--office-selection") { OfficeSelection(args[1],args[2]);app.Shutdown();return 0; }
@@ -326,7 +326,9 @@ namespace MasterPptHelper
                 var a=PptxReader.Read(args[0]);
                 Console.WriteLine("Read 48 songs in "+timer.ElapsedMilliseconds+"ms");
                 VerifyModel(new Deck(a),true);
-                VerifyModel(new Deck(PptxReader.Read(args[1])),false);
+                var legacy=PptxReader.Read(args[1]);
+                VerifyModel(new Deck(legacy),false);
+                DualLyrics(legacy);
                 DegradedMode();
                 PartButtons();
                 PunctuationSearch();

@@ -38,6 +38,7 @@ namespace MasterPptHelper
     {
         [DataMember] public bool English;
         [DataMember] public int Language=10, Columns=5;
+        [DataMember] public int SecondaryLanguage; // Zero keeps older settings in single-language mode.
         [DataMember] public int SidebarWidth; // Zero keeps the responsive default, including for older settings.
         [DataMember] public List<SetEntry> Setlist=new List<SetEntry>();
         public static string FilePath {
@@ -178,12 +179,21 @@ namespace MasterPptHelper
             get {return Deck.Languages.Any(l=>l.Id==Settings.Language) ? Settings.Language :
                 Deck.Languages.Count==0 ? 0 : Deck.Languages[0].Id;}
         }
+        // A temporary fallback in another deck must never overwrite the saved pair.
+        public int SecondaryLanguage {
+            get {
+                int id=Settings.SecondaryLanguage;
+                return id!=0 && id!=Language && Deck.Languages.Any(l=>l.Id==id) ? id : 0;
+            }
+        }
         public string Caption(Slide s)
         {
             if(s.Pending) return T("동기화 중","Syncing");
             if(s.Blank) return T("빈 슬라이드","Blank slide");
             if(s.Lyric(Language)!="") return s.Lyric(Language);
             if(s.SearchText=="") return T("표시할 텍스트 없음","No text");
+            if(SecondaryLanguage!=0 && s.Lyrics.Count!=0 && s.Lyric(SecondaryLanguage)=="")
+                return T("선택한 두 언어 가사 없음","Both translations unavailable");
             return s.Lyrics.Count==0 ? T("언어 정보 없음","Language unknown") : T("해당 언어 가사 없음","Translation unavailable");
         }
         public void Reset(Document target)

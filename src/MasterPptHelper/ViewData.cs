@@ -12,6 +12,7 @@ namespace MasterPptHelper
         public int Id {get;private set;}
         public string Label {get;private set;}
         public bool Divider {get;private set;}
+        public static LanguageOption Off(bool english) {return new LanguageOption{Label=english?"None":"없음"};}
 
         public static List<LanguageOption> Build(IEnumerable<Slot> languages,bool english)
         {
@@ -46,6 +47,37 @@ namespace MasterPptHelper
             if(PropertyChanged!=null)PropertyChanged(this,new PropertyChangedEventArgs(""));
         }
     }
+    // Shared by the card, its accessible name and the first-slide tooltip of each part.
+    internal sealed class LyricPair
+    {
+        public string PrimaryLabel {get;private set;}
+        public string SecondaryLabel {get;private set;}
+        public string Primary {get;private set;}
+        public string Secondary {get;private set;}
+        public LyricFont PrimaryFont {get;private set;}
+        public LyricFont SecondaryFont {get;private set;}
+        public bool MissingPrimary {get;private set;}
+        public bool MissingSecondary {get;private set;}
+        public string Description {get {return PrimaryLabel+"\n"+Primary+"\n"+SecondaryLabel+"\n"+Secondary;}}
+
+        public static LyricPair Create(OperatorModel m,Slide slide,int first,int second)
+        {
+            if(second==0 || slide.Pending || slide.Blank)return null;
+            string a=slide.Lyric(first), b=slide.Lyric(second);
+            if(a=="" && b=="")return null; // One slide-wide status, including unknown languages.
+            string name=m.Deck.Languages.First(s=>s.Id==first).Label(m.Settings.English);
+            string other=m.Deck.Languages.First(s=>s.Id==second).Label(m.Settings.English);
+            return new LyricPair {
+                PrimaryLabel=name, SecondaryLabel=other,
+                Primary=a==""?name+m.T(" 없음"," unavailable"):a,
+                Secondary=b==""?other+m.T(" 없음"," unavailable"):b,
+                MissingPrimary=a=="", MissingSecondary=b=="",
+                PrimaryFont=a==""?LyricFont.Default:LyricFont.For(first),
+                SecondaryFont=b==""?LyricFont.Default:LyricFont.For(second)
+            };
+        }
+    }
+
     internal sealed class Card : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler PropertyChanged;
@@ -59,7 +91,11 @@ namespace MasterPptHelper
         public bool StackBand {get {return Part!="" && CardWidth<(Mark!=""?160:125);}}
         public string TipHeading {get;set;}
         public string TipText {get {return Text;}}
-        public string Tip {get {return TipHeading+"\n"+Text;}}
+        public LyricPair Pair {get;set;}
+        public bool HasPair {get {return Pair!=null;}}
+        public bool CompactPair {get {return HasPair && CardWidth<140;}}
+        public string Tip {get {return TipHeading+"\n"+(Pair==null?Text:Pair.Description);}}
+        public double SecondarySize {get {return Math.Round(Font*.84);}}
         public bool Muted {get;set;}
         public double Height {get;set;}
         public double Font {get;set;}
@@ -116,18 +152,21 @@ namespace MasterPptHelper
             double cardWidth=(width-16)/cols-10;
             double size=Math.Max(90,cardWidth);
             var row=new CardRow {Columns=cols,Cards=new List<Card>()};
-            int language=m.Language;
+            int language=m.Language, secondary=m.SecondaryLanguage;
+            double height=Math.Round(size*9/16)+27;
+            if(secondary!=0)height=Math.Round(height*1.30);
             var first=m.Deck.Group(start);
             for(int i=start;i<start+cols && i<=m.Deck.Slides.Count;i++) {
                 var slide=m.Deck.At(i);
                 var song=m.Deck.Group(i);
                 if(song!=first && (first.Known || song.Known))break;
-                bool muted=slide.Lyric(language)=="";
+                var pair=LyricPair.Create(m,slide,language,secondary);
+                bool muted=pair==null && slide.Lyric(language)=="";
                 string part=slide.Blank?"":slide.Part;
                 string label=part==""?"":slide.PartLabel;
-                var card=new Card {Source=slide,Text=m.Caption(slide),CardWidth=cardWidth,Part=BandLabel(label),
+                var card=new Card {Source=slide,Pair=pair,Text=pair==null?m.Caption(slide):pair.Primary,CardWidth=cardWidth,Part=BandLabel(label),
                     StartColor=part!="" && song.Parts.Contains(slide)?StartColor(part):null,
-                    Muted=muted, Height=Math.Round(size*9/16)+27,Font=muted?14:Math.Max(16,Math.Min(34,size/12)),
+                    Muted=muted, Height=height,Font=muted?14:Math.Max(16,Math.Min(34,size/12)),
                     Typeface=muted ? LyricFont.Default : LyricFont.For(language)};
                 card.TipHeading=i+"   "+song.Display(m.Settings.English)+"   "+label;
                 card.SetState(m,Words.Number(m.Digits));row.Cards.Add(card);

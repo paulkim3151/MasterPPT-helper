@@ -11,6 +11,14 @@ namespace MasterPptHelper
 {
     internal static partial class Tests
     {
+        static void SetLanguage(MainWindow v,int primary,int secondary=0)
+        {
+            Click(v,"LanguageMenu");
+            ((ComboBox)v.Window.FindName("Language")).SelectedValue=primary;
+            ((ComboBox)v.Window.FindName("SecondaryLanguage")).SelectedValue=secondary;
+            Click(v,"ApplyLanguages");
+        }
+
         static string PartTip(Button button) { return (string)((ToolTip)button.ToolTip).Content; }
 
         // Supply the same placement target as WPF's popup service without showing a window.
@@ -82,7 +90,7 @@ namespace MasterPptHelper
                 CheckLanguageMenu(picker,false);
                 Check(picker.Text=="네팔어" && v.Model.Language==36,"saved language selected by ID");
                 foreach(var option in picker.Items.Cast<LanguageOption>()) {
-                    picker.SelectedItem=option;
+                    SetLanguage(v,option.Id);
                     Pump(30);board.UpdateLayout();
                     var card=Descendants<Button>(board).Single(b=>b.Tag is Card && ((Card)b.Tag).Number==40);
                     var text=deck.At(40).Lyric(option.Id);
@@ -91,7 +99,7 @@ namespace MasterPptHelper
                     Check(v.Model.Language==option.Id && body.Text==expected && TipLines(card)[1].Text==expected &&
                         v.Model.Live.Index==40,"sample menu to card and tooltip "+option.Label);
                 }
-                picker.SelectedValue=17;Click(v,"UiLang");Pump(100);
+                SetLanguage(v,17);Click(v,"UiLang");Pump(100);
                 CheckLanguageMenu(picker,true);
                 Check(picker.Text=="Hebrew" && v.Model.Language==17 && v.Model.Live.Index==40,
                     "menu reorder preserves selected lyric and live slide");
@@ -134,7 +142,7 @@ namespace MasterPptHelper
                     Slot.FromPrompt("Hindi(Roman)").Id==27 && Slot.FromPrompt("Hindi(Devanagari)").Id==61 &&
                     Slot.FromPrompt("Nepalis\n네팔어").Id==36,"distinct script variants and template aliases");
                 foreach(var slot in v.Model.Deck.Languages) {
-                    picker.SelectedValue=slot.Id;
+                    SetLanguage(v,slot.Id);
                     Pump(60);board.UpdateLayout();
                     var card=Descendants<Button>(board).Single(b=>b.Tag is Card);
                     var caption=Descendants<TextBlock>(card).Single(t=>t.Name=="lyric");
@@ -146,7 +154,7 @@ namespace MasterPptHelper
                         part.FlowDirection==expected.Direction && tip.Text==slide.Lyric(slot.Id) && (string)part.Content==tip.Text,
                         slot.English+" card, card tooltip and reused part tooltip agree");
                 }
-                picker.SelectedValue=23;Click(v,"UiLang");Pump(60);
+                SetLanguage(v,23);Click(v,"UiLang");Pump(60);
                 CheckLanguageMenu(picker,true);
                 Check(v.Model.Language==23 && picker.Text=="Arabic","switching UI language preserves Arabic");
                 ((TextBox)v.Window.FindName("Search")).Text="ယေရှု";Click(v,"SearchGo");Pump(80);
@@ -165,9 +173,10 @@ namespace MasterPptHelper
                 v.ShowDocuments(new List<Document>{doc});
                 v.LoadPages(1,tagged);
                 var picker=(ComboBox)v.Window.FindName("Language");
+                var menu=(Button)v.Window.FindName("LanguageMenu");
                 var label=(TextBlock)v.Window.FindName("LanguageLabel");
-                Check(label.Text=="가사 언어" && AutomationProperties.GetLabeledBy(picker)==label &&
-                    ((string)picker.ToolTip).Contains("송출 중인 PowerPoint 화면에는 영향을 주지 않습니다."),
+                Check(label.Text=="가사 언어" && AutomationProperties.GetLabeledBy(menu)==label &&
+                    ((string)menu.ToolTip).Contains("송출 중인 PowerPoint 화면에는 영향을 주지 않습니다."),
                     "Korean lyric language label and operator-only tooltip");
                 var parts=(WrapPanel)v.Window.FindName("Parts");
                 var board=(ListBox)v.Window.FindName("Board");
@@ -178,10 +187,10 @@ namespace MasterPptHelper
                 Func<bool> synced=()=>parts.Children.Cast<Button>().Select(PartTip)
                     .SequenceEqual(m.FocusSong.Parts.Select(p=>m.Caption(p)));
                 Check(starts.Any(s=>s.Part=="V1") && starts.Any(s=>s.Part=="C1") && synced(),"initial V1 and C1 lyric tips");
-                picker.SelectedIndex=1;
+                SetLanguage(v,11);
                 Check(synced(),"part tooltips match English immediately after language change");
                 foreach(var slot in m.Deck.Languages) {
-                    picker.SelectedValue=slot.Id;
+                    SetLanguage(v,slot.Id);
                     if(m.Language!=slot.Id || !synced())throw new Exception("Part tooltip mismatch for "+slot.English);
                 }
                 Check(m.Deck.Languages.Count==18,"all 18 lyric languages including empty translations");
@@ -191,7 +200,7 @@ namespace MasterPptHelper
                 var chorus=SampleSlide(2);
                 chorus.Lyrics.Remove(11);
                 chorus.SearchText="한글 가사 مرحبا";
-                picker.SelectedIndex=1;
+                SetLanguage(v,11);
                 v.LoadPages(1,new List<Slide>{verse,chorus});
                 Render(v,"tooltip-check",1240,760);
                 Func<Button> first=()=>parts.Children.Cast<Button>().First();
@@ -213,10 +222,10 @@ namespace MasterPptHelper
                 Click(v,"UiLang");Pump(60);
                 Check(PartTip(first())=="Updated verse" && PartTip((Button)parts.Children[1])=="Translation unavailable" &&
                     navTip().Contains("Live") && label.Text=="Lyric language" &&
-                    ((string)picker.ToolTip).Contains("does not change the PowerPoint slide show"),
+                    ((string)menu.ToolTip).Contains("does not change the PowerPoint slide show"),
                     "UI translation independent of lyric language");
                 v.ShowPlayback(1,OnAir(m.Deck,1,1,3));Pump(60);
-                picker.SelectedIndex=0;Pump(60);
+                SetLanguage(v,10);Pump(60);
                 Check(synced() && PartTip(first())=="한글 가사" && TipText(card()).EndsWith("한글 가사") &&
                     navTip().Contains("Black") && m.Live.Black,"black screen and lyric language change");
                 var detail=(TextBlock)v.Window.FindName("LiveDetail");
@@ -241,7 +250,7 @@ namespace MasterPptHelper
                 v.ApplyChange(1,revised);Pump(60);
                 Check(navTip().Contains("Updated again") && !navTip().Contains("Updated verse"),"search tooltip follows edited match");
                 Click(v,"CloseSearch");
-                picker.SelectedIndex=1;
+                SetLanguage(v,11);
                 Check(first()==button && PartTip(button)=="Updated again","part tooltip uses latest edit after changing language back");
                 v.ShowPlayback(1,OnAir(m.Deck,1,1,3));
                 var second=(Button)parts.Children[1];

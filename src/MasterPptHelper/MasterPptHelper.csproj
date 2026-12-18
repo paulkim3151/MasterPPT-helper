@@ -36,6 +36,7 @@
     <Compile Include="DiscoveryTrace.cs" />
     <Compile Include="LoadTrace.cs" />
     <Compile Include="LyricFont.cs" />
+    <Compile Include="LanguageMenu.cs" />
     <Compile Include="MainWindow.cs" />
     <Compile Include="Model.cs" />
     <Compile Include="OfficeReader.cs" />

@@ -274,7 +274,11 @@ namespace MasterPptHelper
         }
         void OnKey(object sender,KeyEventArgs e)
         {
-            if(docs.IsDropDownOpen || language.IsDropDownOpen)return;
+            if(docs.IsDropDownOpen || language.IsDropDownOpen || secondary.IsDropDownOpen)return;
+            if(LanguageMenuOpen) {
+                if(e.Key==Key.Escape) {CloseLanguageMenu();e.Handled=true;}
+                return;
+            }
             if(e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control) {
                 search.Focus();search.SelectAll();e.Handled=true;return;
             }
