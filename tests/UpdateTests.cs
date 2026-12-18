@@ -188,7 +188,7 @@ namespace MasterPptHelper
             var office=new IdleOffice{Presentations=new OneBased(doc),Shows=live};
             PowerPointBridge bridge=null;
             var v=new MainWindow(d=>bridge=new PowerPointBridge(d,()=>office,(path,token)=>
-                pages.Select(p=>new Slide{Id=p.SlideID,Number=p.SlideIndex}).ToList()),feed,dir);
+                pages.Select(p=>new Slide{Id=p.SlideID,Number=p.SlideIndex,Pending=true}).ToList()),feed,dir);
             try {
                 var footer=(TextBlock)v.Window.FindName("Connection");
                 Await(()=>v.Model.Live.Index==1 && footer.Text.Contains("/24") && footer.Text.Contains("%"),"show before launch, sync progress in footer");
@@ -223,7 +223,7 @@ namespace MasterPptHelper
                 Await(()=>bridge.CanUpdate && footer.Text.Contains("연결됨") && !footer.Text.Contains("%") &&
                     !v.UpdateHint.Contains("/24") && v.SyncBar.Visibility==Visibility.Collapsed,"sync completion clears progress",10000);
                 Check(new SyncProgress(1,1,3,false).Text(true)=="Syncing  1/3  (33%)" &&
-                    new SyncProgress(1,1,4,true).Text(false).Contains("순서 확인 중  1/4  (25%)"),"localized progress by phase");
+                    new SyncProgress(1,1,4,true).Text(false).Contains("슬라이드 구성 확인 중  1/4  (25%)"),"localized progress by phase");
             } finally { v.Window.Close(); }
         }
         static void VerifyUpdateGate()

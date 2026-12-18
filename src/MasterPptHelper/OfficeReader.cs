@@ -47,43 +47,6 @@ namespace MasterPptHelper
 
         static readonly int[] legacySlots={10,11,12,13,14,18,19,21,22,23,31,32,33,41,44,47,53,55};
 
-        // A matching layout with at least one displacement is a hint, never
-        // evidence that no slide text was edited in the same unsaved session.
-        public bool HasMovedPlaceholders(object presentation,List<Slide> pages)
-        {
-            var seen=new HashSet<SavedLayout>();
-            bool moved=false;
-            try {
-                dynamic slides=((dynamic)presentation).Slides;
-                foreach(var page in pages) {
-                    var layout=page.Layout;
-                    if(page.Pending || layout==null || !layout.Complete || layout.Bodies.Count==0)return false;
-                    if(!seen.Add(layout))continue;
-                    dynamic slide=slides[page.Number];
-                    if((int)slide.SlideID!=page.Id)return false;
-                    dynamic placeholders=slide.CustomLayout.Shapes.Placeholders;
-                    int count=placeholders.Count;
-                    if(count!=layout.PlaceholderCount)return false;
-                    var matched=new HashSet<int>();
-                    for(int i=1;i<=count;i++) {
-                        checkpoint();
-                        dynamic shape=placeholders[i];
-                        if((int)shape.PlaceholderFormat.Type!=2)continue;
-                        int id=shape.Id;
-                        SavedLayout.Body body;
-                        if(!layout.Bodies.TryGetValue(id,out body) || !matched.Add(id) ||
-                            !Slot.Matches(body.Slot,(string)shape.TextFrame.TextRange.Text))return false;
-                        if(Math.Abs((double)shape.Left-body.Left)>0.01 ||
-                           Math.Abs((double)shape.Top-body.Top)>0.01)moved=true;
-                    }
-                    if(matched.Count!=layout.Bodies.Count)return false;
-                }
-            } catch(COMException) {return false;}
-            catch(UnauthorizedAccessException) {return false;}
-            catch(Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) {return false;}
-            return moved;
-        }
-
         // Only use layout order for a new, unsaved slide if the entire layout and
         // its body placeholders match the known MasterPPT template.
         Dictionary<int,int> LayoutOrder(dynamic slide,int count)
@@ -138,7 +101,7 @@ namespace MasterPptHelper
         public Slide Read(dynamic source,int index,int id,Slide old)
         {
             var loc=Location(index);
-            var page=new Slide {Number=index,Id=id,SectionKey=loc.Key,Section=loc.Name,Layout=old==null?null:old.Layout};
+            var page=new Slide {Number=index,Id=id,SectionKey=loc.Key,Section=loc.Name};
             try {
                 dynamic tags=source.Tags;
                 if((int)tags.Count>0) foreach(string k in Slide.TagNames) {

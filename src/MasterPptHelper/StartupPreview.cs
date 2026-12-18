@@ -45,6 +45,14 @@ namespace MasterPptHelper
         [DllImport("user32.dll",CharSet=CharSet.Unicode)]
         static extern int GetWindowText(IntPtr window,StringBuilder title,int size);
 
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+
+        internal static bool EditorForeground()
+        {
+            var name=new StringBuilder(64);
+            return GetClassName(GetForegroundWindow(),name,name.Capacity)>0 && name.ToString()=="PPTFrameClass";
+        }
+
         static string Caption()
         {
             var ids=new HashSet<int>();

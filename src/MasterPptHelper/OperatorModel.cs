@@ -91,7 +91,9 @@ namespace MasterPptHelper
         public int Document, Session, Id, ExpectedNumber, FromId;
         public ActionKind Kind;
         public readonly DateTime Created=DateTime.UtcNow;
-        public bool Expired {get {return (DateTime.UtcNow-Created).TotalMilliseconds>1100;} }
+        // Only a visible, cancellable start may wait for PowerPoint to finish
+        // reformatting a large deck. Live navigation must never be replayed late.
+        public bool Expired {get {return (DateTime.UtcNow-Created).TotalMilliseconds>(Kind==ActionKind.Start?15000:1100);} }
     }
     internal sealed class LiveState
     {
@@ -244,9 +246,8 @@ namespace MasterPptHelper
                 id=focus.Id;
                 number=focus.Number;
             }
-            // Until the live order is known, every preview destination must
-            // match both the saved ID and the number the operator saw.
-            if(Previewing && (kind==ActionKind.Move || (kind==ActionKind.Resume && CueId!=0))) {
+            // A reorder can happen between any two selections, even at equal count.
+            if(kind==ActionKind.Move || (kind==ActionKind.Resume && CueId!=0)) {
                 var target=Deck.Find(id);
                 if(target==null)return null;
                 number=target.Number;

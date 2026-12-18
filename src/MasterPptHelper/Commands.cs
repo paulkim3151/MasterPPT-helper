@@ -41,7 +41,10 @@ namespace MasterPptHelper
             };
             Click("Refresh",Refresh);Click("Retry",Refresh);
             Click("UiLang",delegate {Model.Settings.English=!En;ClearMessage();Localize();Render();SaveSettings();});
-            Click("StartStop",delegate {Dispatch(Model.Make(Model.Live.On?ActionKind.Stop:ActionKind.Start));});
+            Click("StartStop",delegate {
+                if(!Model.Live.On && CancelStart())return;
+                Dispatch(Model.Make(Model.Live.On?ActionKind.Stop:ActionKind.Start));
+            });
             Click("Prev",()=>Step(-1));Click("Next",()=>Step(1));Click("Black",()=>Dispatch(Model.Toggle()));
             Click("CancelCue",delegate {Model.Digits="";Model.ClearCue();UpdateStatus();});
             Click("ZoomIn",()=>Zoom(-1));Click("ZoomOut",()=>Zoom(1));
@@ -260,12 +263,20 @@ namespace MasterPptHelper
             bool reset=Model.Digits!="" || !Model.Follow;
             scrollPaused=false;Model.Digits="";
             Dispatch(Model.Step(delta),reset);
+            if(bridge!=null && early==null && (!Model.Live.On || Model.Live.Black))
+                bridge.Prioritize(Model.FocusNumber);
         }
         void PauseScroll()
         {
             if(!Model.Live.On)return;
             scrollPaused=true;
             scrollVersion++;
+        }
+        bool CancelStart()
+        {
+            if(bridge==null || !bridge.CancelStart())return false;
+            UpdateStatus();
+            return true;
         }
         void Dispatch(Request request,bool reset=false)
         {
@@ -282,6 +293,7 @@ namespace MasterPptHelper
         }
         void OnKey(object sender,KeyEventArgs e)
         {
+            if(e.Key==Key.Escape && !Model.Live.On && CancelStart()) {e.Handled=true;return;}
             if(docs.IsDropDownOpen || language.IsDropDownOpen || secondary.IsDropDownOpen)return;
             if(LanguageMenuOpen) {
                 if(e.Key==Key.Escape) {CloseLanguageMenu();e.Handled=true;}

@@ -702,6 +702,9 @@ namespace MasterPptHelper
             Edge("playback between cells preserves the complete slide",PlaybackDuringScan);
             Edge("only pending live reads merge, explicit priority survives",MergeShowReads);
             Edge("master placement and mixed edits",MasterPlacement);
+            Edge("dirty order changes and stale move protection",DirtyOrder);
+            Edge("slow F5 after master edit, deduplication and cancellation",SlowStart);
+            Edge("first and selected start paths preserve the target and range",StartPaths);
             Edge("load progress, heartbeat, errors and cancellation",LoadProgress);
             Edge("retry an initial PowerPoint busy response",RetryLoad);
             Edge("protect preview targets when live slides moved",PreviewTargets);

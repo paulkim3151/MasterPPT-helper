@@ -22,7 +22,7 @@ namespace MasterPptHelper
         }
         public string Text(bool english)
         {
-            string label=Ordering ? (english?"Checking order":"순서 확인 중") : (english?"Syncing":"동기화 중");
+            string label=Ordering ? (english?"Checking slide order":"슬라이드 구성 확인 중") : (english?"Syncing":"동기화 중");
             return label+"  "+Done+"/"+Total+"  ("+(100L*Done/Total)+"%)";
         }
     }
@@ -72,11 +72,21 @@ namespace MasterPptHelper
         // and edits keep their place in the FIFO, including for past slides.
         bool liveReadPending;
         dynamic app,doc,show;
+        // Reuse the selected presentation's live Slides collection, never a
+        // cached position or range. Both can change without a save.
+        object startSlides,editorWindow,showWindows,commandBars;
         int serial,selected,session,scan,edit,version,failures;
         string cachedVersion;
         DateTime nextVersion;
-        bool saved,localLoaded,sorting;
-        bool manualRefresh,masterView,backgroundCheck;
+        bool saved,sorting,fullScan,masterView;
+        volatile bool helperActive;
+        bool editing;
+        int focusVersion,checkedFocus;
+        internal void SetHelperActive(bool active)
+        {
+            helperActive=active;
+            if(active)Interlocked.Increment(ref focusVersion);
+        }
         volatile bool disposed;
         // A stale poll (blocked COM getter) must never authorize a file swap.
         sealed class ShowPoll
@@ -85,21 +95,37 @@ namespace MasterPptHelper
             public DateTime Expires=DateTime.UtcNow.AddSeconds(1);
         }
         volatile ShowPoll latestPoll;
+        DateTime nextBackgroundShow;
+        // Reserve the slot through ExecuteMso. Once claimed, another keypress
+        // must neither enqueue a duplicate nor appear to cancel a sent command.
+        static readonly Request dispatching=new Request();
+        Request pendingStart;
+        internal bool SendingStart {get {return Volatile.Read(ref pendingStart)==dispatching;}}
+        internal Request PendingStart {
+            get {
+                var start=Volatile.Read(ref pendingStart);
+                return start==dispatching?null:start;
+            }
+        }
+        internal bool CancelStart()
+        {
+            var start=PendingStart;
+            return start!=null && Interlocked.CompareExchange(ref pendingStart,null,start)==start;
+        }
         internal volatile SyncProgress Progress;
         internal UpdateState UpdateAvailability {
             get {
                 var poll=latestPoll;
-                return disposed || poll==null || poll.Expires<=DateTime.UtcNow ? UpdateState.Unknown : poll.State;
+                return disposed || Volatile.Read(ref pendingStart)!=null || poll==null || poll.Expires<=DateTime.UtcNow ? UpdateState.Unknown : poll.State;
             }
         }
         internal bool CanUpdate {get {return UpdateAvailability==UpdateState.Ready;}}
         void InvalidateIdle() { latestPoll=null; }
         string lastList, status="";
         LiveState last=new LiveState();
-        DateTime nextDocs,nextLive,nextEdit,nextSections,nextScan;
+        DateTime nextDocs,nextLive,nextEdit,nextDocument,nextScan;
         int[] order;
         int orderPos;
-        DateTime nextOrder;
 
         public PowerPointBridge(Dispatcher dispatcher) : this(dispatcher,
             ()=>Marshal.GetActiveObject("PowerPoint.Application")) { }
@@ -108,7 +134,7 @@ namespace MasterPptHelper
             Func<string,CancellationToken,List<Slide>> readFile=null,Action<string> discoveryLog=null)
         {
             ui=dispatcher;
-            reader=new OfficeReader(ServicePlayback);
+            reader=new OfficeReader(ReadCheckpoint);
             LoadLog.Startup("bridge");
             logDiscovery=discoveryLog??LoadLog.Startup;
             Discovery=new DiscoveryTrace(logDiscovery);
@@ -167,6 +193,19 @@ namespace MasterPptHelper
             if(transitionTimer.IsEnabled && transition.ElapsedMilliseconds>=nextTransitionCheck)
                 Safe(CheckTransition);
         }
+        void ReadCheckpoint()
+        {
+            ServicePlayback();
+            // A single lyric or section read can span many polling intervals.
+            // Keep checking the actual show without extending the idle lease.
+            if(!disposed && DateTime.UtcNow>=nextBackgroundShow) {
+                try { PublishShow(ReadShow()); }
+                catch(COMException) {
+                    InvalidateIdle();
+                    nextBackgroundShow=DateTime.UtcNow.AddMilliseconds(500);
+                }
+            }
+        }
         void Report(string code)
         {
             int key=selected;
@@ -199,7 +238,7 @@ namespace MasterPptHelper
         {
             if(disposed)return;
             Discovery.Dispose();
-            disposed=true;worker.BeginInvokeShutdown(DispatcherPriority.Send);
+            disposed=true;CancelStart();worker.BeginInvokeShutdown(DispatcherPriority.Send);
             ready.Dispose();
         }
         public void Select(int key)
@@ -208,6 +247,7 @@ namespace MasterPptHelper
         }
         internal void SelectWithPreview(int key,StartupPreview preview)
         {
+            CancelStart();
             Queue(delegate {
                 object target;
                 if(key!=0) {
@@ -222,23 +262,27 @@ namespace MasterPptHelper
         }
         public void Refresh()
         {
+            CancelStart();
             Queue(delegate { probes.Clear(); Discover(); if(doc!=null) Load(force:true); });
         }
         public void Prioritize(int number)
         {
             // A card click queues this hint alongside the move. It only changes
             // the pending list and must not block a subsequent step.
-            Queue(delegate { if(number>0 && number<=pages.Count && !urgent.Contains(number)) urgent.Enqueue(number); },
-                duringRead:true);
+            Queue(()=>QueueSlide(number),duringRead:true);
+        }
+        void QueueSlide(int number)
+        {
+            if(number>0 && !urgent.Contains(number))urgent.Enqueue(number);
         }
         void Clear()
         {
             transitionTimer.Stop();
             InvalidateIdle();
             CancelRead();
-            selected=session=scan=edit=0;doc=show=null;Progress=null;
+            selected=session=scan=edit=0;doc=show=null;startSlides=editorWindow=showWindows=commandBars=null;Progress=null;
             last=new LiveState();pages.Clear();urgent.Clear();liveReadPending=false;order=null;sorting=false;
-            status="";nextOrder=nextSections=nextLive=nextEdit=nextScan=DateTime.MinValue;
+            status="";nextDocument=nextLive=nextEdit=nextScan=DateTime.MinValue;
         }
         static bool Same(object a,object b)
         {
@@ -252,6 +296,7 @@ namespace MasterPptHelper
         }
         void Discover()
         {
+            if(PendingStart!=null && doc!=null)return;
             if(Discovery.Active)Discovery.Begin();
             bool opening=firstConnection && labels.Count==0;
             if(opening)discoveryAttempts++;
@@ -271,9 +316,12 @@ namespace MasterPptHelper
                 dynamic all=Discovery.Call<object>("Application.Presentations",()=>app.Presentations);
                 int count=Discovery.Call<int>("Presentations.Count",()=>all.Count);
                 for(int i=1;i<=count;i++) {
+                    // Never publish a partial list. Resume discovery after F5.
+                    if(PendingStart!=null && doc!=null) {nextDocs=DateTime.MinValue;return;}
                     try {
                         dynamic p=Discovery.Call<object>("Presentations.Item",()=>all[i],i,count);
                         string name=Discovery.Call<string>("Presentation.Name",()=>p.Name,i,count);
+                        if(PendingStart!=null && doc!=null) {nextDocs=DateTime.MinValue;return;}
                         string path=Discovery.Call<string>("Presentation.FullName",()=>p.FullName,i,count);
                         int key=0;
                         foreach(var pair in docs) if(Same(pair.Value,(object)p)) {key=pair.Key;break;}
@@ -414,9 +462,11 @@ namespace MasterPptHelper
         }
         void Load(StartupPreview preview=null,bool force=false)
         {
+            startSlides=editorWindow=showWindows=commandBars=null;
             CancelRead();
-            manualRefresh=force;
-            masterView=backgroundCheck=liveReadPending=false;
+            fullScan=force;
+            checkedFocus=Volatile.Read(ref focusVersion)-1;
+            masterView=liveReadPending=false;
             int key=selected;
             var trace=load=new LoadTrace(LoadLog.Write);
             Send(()=>{if(Loading!=null)Loading(key,trace);});
@@ -472,25 +522,28 @@ namespace MasterPptHelper
         void FinishLoad()
         {
             load.Operation="Slides.Count";
-            int count=doc.Slides.Count;
+            dynamic slides=doc.Slides;
+            int count=slides.Count;
+            startSlides=slides;
             load.Step("live"," count="+count+" saved="+saved);
             var initial=pendingRead.Result;
             pendingRead=null;
             cancelRead.Dispose();cancelRead=null;
-            localLoaded=initial.Count==count && initial.All(s=>s.Id>0);
+            bool usable=initial.Count>0 && initial.All(s=>s.Id>0 && !s.Pending);
+            bool localLoaded=initial.Count==count && (usable || count==0);
+            // A dirty file may have insertions or deletions. Match every available
+            // saved slide by ID, even those beyond the new end of the deck.
+            fullScan=count>0 && (!usable || (!saved && fullScan) || (saved && !localLoaded));
             pages.Clear();
-            if(localLoaded) pages.AddRange(initial);
-            else {
-                // Reuse any existing ID-to-layout maps when a file has unsaved insertions.
-                for(int n=1;n<=count;n++) pages.Add(n<=initial.Count?initial[n-1]:new Slide{Number=n,Pending=true});
-            }
+            pages.AddRange(initial);
             reader.Seed(pages);
             urgent.Clear();edit=scan=0;order=null;sorting=false;
             if(!saved || !localLoaded) {
-                BeginOrder(true,count);
+                // On first connection the deck could already have been reordered.
+                BeginOrder(count);
                 // The disk copy can be searched while COM checks the live order.
                 // Never expose a partial index or assume equal counts imply equal IDs.
-                if(localLoaded && count>0 && !initial.Any(s=>s.Pending)) {
+                if(localLoaded && count>0) {
                     var trace=load;
                     int key=selected;
                     Send(()=>{
@@ -503,12 +556,9 @@ namespace MasterPptHelper
             }
             else {
                 PublishPages();
-                if(pages.Any(s=>s.Pending)) {localLoaded=false;Status("sync");}
-                else Status("ready");
+                Status("ready");
             }
-            nextEdit=nextLive=nextScan=DateTime.MinValue;
-            nextSections=DateTime.UtcNow.AddSeconds(4);
-            nextOrder=DateTime.UtcNow.AddSeconds(8);
+            nextDocument=nextEdit=nextLive=nextScan=DateTime.MinValue;
         }
         void PublishPages()
         {
@@ -530,42 +580,19 @@ namespace MasterPptHelper
                 }
             });
         }
-        void BeginOrder(bool structural,int count=-1)
+        void BeginOrder(int count=-1)
         {
             if(count<0)count=doc.Slides.Count;
             order=new int[count];orderPos=0;
-            if(structural) { sorting=true; Status("sync"); }
+            sorting=true;Status("sync");
             if(load!=null)load.Order(0,order.Length);
         }
 
-        bool InMasterView()
-        {
-            try {
-                if((int)doc.Windows.Count!=1)return false;
-                int view=doc.Windows[1].ViewType;
-                return view==2 || view==12; // ppViewSlideMaster / ppViewMasterThumbnails
-            } catch(COMException) {return false;}
-            catch(Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) {return false;}
-        }
-        void CheckLayout(bool inMaster)
-        {
-            masterView=inMaster;
-            // Continue normal low-priority checks even if the master stays open.
-            // When it closes only a verified displacement can skip the fast pass.
-            backgroundCheck=inMaster || reader.HasMovedPlaceholders((object)doc,pages);
-            liveReadPending=backgroundCheck && last.On && last.Index>0;
-            nextEdit=DateTime.MinValue;
-            if(!backgroundCheck)scan=0;
-            if(backgroundCheck) {
-                if(nextScan<DateTime.UtcNow)nextScan=DateTime.UtcNow.AddMilliseconds(480);
-            }
-        }
         string ContentStatus()
         {
-            if(sorting)return "sync";
+            if(sorting || fullScan)return "sync";
             if(masterView)return "master";
-            if((saved && localLoaded) || scan>=pages.Count)return "ready";
-            return backgroundCheck ? "watch" : "sync";
+            return saved ? "ready" : "dirty";
         }
 
         // Bound work between commands even for long decks. Revalidate a target
@@ -581,10 +608,10 @@ namespace MasterPptHelper
                 if(load!=null)load.Order(orderPos,order.Length);
             }
             if(orderPos<order.Length) {
-                if(sorting)PublishProgress();
+                PublishProgress();
                 return;
             }
-            if(order.Length!=(int)slides.Count || order.Distinct().Count()!=order.Length) {BeginOrder(true);return;}
+            if(order.Length!=(int)slides.Count || order.Distinct().Count()!=order.Length) {BeginOrder();return;}
             if(load!=null) {
                 load.Operation="SectionProperties";
                 load.Step("sections");
@@ -594,53 +621,62 @@ namespace MasterPptHelper
             if(order!=checkedOrder)return; // A command detected a moved slide.
             if(load!=null)load.Step("sections complete");
             var old=pages.Where(s=>s.Id!=0).GroupBy(s=>s.Id).ToDictionary(g=>g.Key,g=>g.First());
-            bool checkLayout=load!=null && !manualRefresh && !saved && localLoaded &&
-                pages.Select(s=>s.Id).SequenceEqual(order) && !pages.Any(s=>s.Pending);
-            bool rebuild=sorting || pages.Count!=order.Length;
             var next=new List<Slide>();
             for(int i=0;i<order.Length;i++) {
                 int id=order[i];
                 Slide prev;
                 if(!old.TryGetValue(id,out prev)) {
-                    prev=new Slide{Id=id,Pending=true};urgent.Enqueue(i+1);
+                    prev=new Slide{Id=id,Pending=true};
                 }
                 var location=reader.Location(i+1);
-                if(prev.Number!=i+1 || prev.Section!=location.Name || prev.SectionKey!=location.Key) rebuild=true;
+                if(prev.Pending && !fullScan)QueueSlide(i+1);
                 next.Add(prev.At(i+1,location.Key,location.Name));
             }
             order=null;sorting=false;
-            nextOrder=DateTime.UtcNow.AddSeconds(12);
-            if(rebuild) {
-                pages.Clear();pages.AddRange(next);PublishPages();
-                scan=edit=0;
-                masterView=backgroundCheck=liveReadPending=false;
-                if(checkLayout)CheckLayout(InMasterView());
-            }
+            pages.Clear();pages.AddRange(next);PublishPages();
+            scan=edit=0;
+            if(pages.Count==0)fullScan=false;
+            nextEdit=nextDocument=DateTime.MinValue;
+            liveReadPending=last.On && last.Index>0;
             Status(ContentStatus());
         }
 
         public void Command(Request command)
         {
-            if(command==null) return;
+            if(command==null || disposed) return;
+            bool start=command.Kind==ActionKind.Start;
+            if(start && Interlocked.CompareExchange(ref pendingStart,command,null)!=null)return;
             InvalidateIdle();
             Queue(delegate {
-                if(command.Document!=selected || doc==null) return;
-                transitionTimer.Stop();
-                try { Execute(command); }
+                try {
+                    if(command.Document!=selected || doc==null || (start && !Preparing(command)))return;
+                    transitionTimer.Stop();
+                    Execute(command);
+                }
                 catch(Exception ex) {
                     System.Diagnostics.Debug.WriteLine(ex);
-                    Report(command.Kind==ActionKind.Start?"startFailed":"failed");nextDocs=DateTime.MinValue;
+                    if(!start || PendingStart==command || SendingStart)Report(start?"startFailed":"failed");
+                    nextDocs=DateTime.MinValue;
+                } finally {
+                    if(start) {
+                        Interlocked.CompareExchange(ref pendingStart,null,SendingStart?dispatching:command);
+                        Report("startDone");
+                    }
+                    nextLive=DateTime.MinValue;
                 }
-                nextLive=DateTime.MinValue;
             },duringRead:true);
         }
-        LiveState ReadShow()
+        LiveState ReadShow(bool starting=false)
         {
-            dynamic windows=app.SlideShowWindows;
+            // The live collection is refreshed on every ordinary poll. Read
+            // Count again for every start, even if no show was seen last time.
+            dynamic windows=starting && showWindows!=null ? showWindows : (object)app.SlideShowWindows;
             int count=windows.Count;
+            if(Marshal.IsComObject((object)windows))showWindows=windows;
+            nextBackgroundShow=DateTime.UtcNow.AddMilliseconds(500);
             latestPoll=new ShowPoll { State=count>0 ? UpdateState.Presenting :
                 pendingRead!=null || startingRead ? UpdateState.Loading :
-                (status=="ready" || status=="watch" || status=="master") && !sorting ? UpdateState.Ready :
+                (status=="ready" || status=="dirty" || status=="master") && !sorting ? UpdateState.Ready :
                 status=="sync" ? UpdateState.Syncing : UpdateState.Unknown };
             object match=null;
             for(int i=1;i<=count;i++) {
@@ -663,8 +699,10 @@ namespace MasterPptHelper
             if(state.Same(last))return;
             transitionTimer.Stop();
             if(last.On && !state.On)nextScan=DateTime.MinValue;
+            if(state.Session!=last.Session)editorWindow=null;
             if(state.Session!=last.Session || state.SlideId!=last.SlideId || state.Index!=last.Index)
-                liveReadPending=backgroundCheck && state.On && state.Index>0;
+                liveReadPending=state.On && state.Index>0 && (!saved || fullScan ||
+                    state.Index>pages.Count || pages[state.Index-1].Id!=state.SlideId);
             int key=selected;last=state;
             Send(()=>{if(Playback!=null)Playback(key,state);});
         }
@@ -677,12 +715,12 @@ namespace MasterPptHelper
             try { PublishShow(ReadShow()); }
             catch(COMException) { } // A transition can temporarily reject reads.
         }
-        bool InShowRange(Request c)
+        bool InShowRange(Request c,object config,int range)
         {
             // PowerPoint can silently show the first slide of the range if the
             // requested slide is outside it, even with SlideShowFromCurrent.
-            dynamic settings=doc.SlideShowSettings;
-            switch((int)settings.RangeType) {
+            dynamic settings=config;
+            switch(range) {
                 case 1: return true; // ppShowAll
                 case 2: return c.ExpectedNumber>=(int)settings.StartingSlide && c.ExpectedNumber<=(int)settings.EndingSlide;
                 case 3: // ppShowNamedSlideShow
@@ -692,38 +730,82 @@ namespace MasterPptHelper
                 default: return false;
             }
         }
+        bool Preparing(Request c)
+        {
+            if(disposed || PendingStart!=c)return false;
+            if(!c.Expired)return true;
+            Report("startTimeout");return false;
+        }
+        bool ClaimStart(Request c)
+        {
+            // Esc or a new selection may cancel even during the final COM read.
+            if(!Preparing(c) || Interlocked.CompareExchange(ref pendingStart,dispatching,c)!=c)return false;
+            InvalidateIdle();
+            Report("startSent");
+            return true;
+        }
         void StartFromSelection(Request c)
         {
             int number=c.ExpectedNumber;
-            dynamic slides=doc.Slides;
-            if(number<1 || number>(int)slides.Count || (int)slides[number].SlideID!=c.Id) {
+            dynamic settings=doc.SlideShowSettings;
+            int range=settings.RangeType;
+            if(!InShowRange(c,(object)settings,range)) {Report("outsideShow");return;}
+            dynamic window=app.ActiveWindow;
+            bool activeTarget=window!=null && (Same((object)window,editorWindow) || Same((object)window.Presentation,(object)doc));
+            if(!activeTarget)window=doc.Windows[1];
+            editorWindow=window;
+            int view=window.ViewType;
+            if(view==2 || view==12) {Report("closeMaster");return;}
+            if(!Preparing(c))return;
+            dynamic slides=startSlides ?? (object)doc.Slides;
+            if(number<1 || c.Id<=0) {OrderMismatch();return;}
+            dynamic target;
+            try {target=slides.FindBySlideID(c.Id);}
+            catch(COMException ex) {
+                if(OfficeReader.IsBusy(ex))throw;
                 OrderMismatch();return;
             }
-            if(!InShowRange(c)) {Report("outsideShow");return;}
-            // Use PowerPoint's native start command without rewriting the show range
-            // or briefly presenting the configured first slide before jumping.
-            if((int)doc.Windows.Count==0) {Report("startFailed");return;}
-            dynamic window=doc.Windows[1];
-            window.Activate();
-            window.View.GotoSlide(number);
+            // Run belongs to this presentation and leaves the editing position
+            // alone. A hidden first slide, range or named show can start elsewhere.
+            bool first=number==1 && range==1 && (int)target.SlideShowTransition.Hidden==0;
+            var now=ReadShow(true);
+            PublishShow(now);
+            if(now.On || !Preparing(c))return;
+            // The ID lookup is scoped to doc. Check its current position, even
+            // when the operator chose a card from a saved preview.
+            if((int)target.SlideIndex!=number) {OrderMismatch();return;}
+            if(first) {
+                if(ClaimStart(c))settings.Run();
+                return;
+            }
+            if(!Preparing(c))return;
+            if(!activeTarget)window.Activate();
+            if(!Preparing(c))return;
+            if(view==9) {target.Select();}
+            else {window.View.GotoSlide(number);}
+            if(!Preparing(c))return;
             const string command="SlideShowFromCurrent";
-            dynamic bars=app.CommandBars;
+            dynamic bars=commandBars ?? (object)app.CommandBars;
             if(!(bool)bars.GetEnabledMso(command)) {Report("startFailed");return;}
 
             // ExecuteMso acts on the active window, and slide IDs repeat across files.
-            var latest=ReadShow();
+            var latest=ReadShow(true);
             if(latest.On) {PublishShow(latest);return;}
             dynamic active=app.ActiveWindow;
-            if(active==null || !Same((object)active.Presentation,(object)doc)) {Report("stale");return;}
+            if(active==null || (!Same((object)active,(object)window) && !Same((object)active.Presentation,(object)doc))) {
+                Report("stale");return;
+            }
             dynamic slide=active.View.Slide;
-            if((int)slide.SlideID!=c.Id || (int)slide.SlideIndex!=number || c.Expired) {Report("stale");return;}
-            bars.ExecuteMso(command);
+            if((!Same((object)slide,(object)target) && (int)slide.SlideID!=c.Id) ||
+                (int)slide.SlideIndex!=number) {Report("stale");return;}
+            // Never retry a dispatch: it may already have reached PowerPoint.
+            if(ClaimStart(c))bars.ExecuteMso(command);
         }
         void OrderMismatch()
         {
             Report("stale");
             // Repeated clicks on a moved preview card must not restart the scan.
-            if(!sorting && pendingRead==null && !startingRead)BeginOrder(true);
+            if(!sorting && pendingRead==null && !startingRead)BeginOrder();
         }
         void Execute(Request c)
         {
@@ -733,18 +815,27 @@ namespace MasterPptHelper
             if(c.Kind==ActionKind.Resume && c.Id==c.FromId && !c.Expired && !TryReadVersion()) {
                 Report("failed");return;
             }
-            var now=ReadShow();
-            PublishShow(now);
-            if(c.Session!=now.Session || c.Expired) {Report("stale");return;}
+            LiveState now=last;
             if(c.Kind==ActionKind.Start) {
-                if(!now.On) StartFromSelection(c);
-            } else if(now.On) {
+                if(c.Session!=0 || now.On) {Report("stale");return;}
+                StartFromSelection(c);
+            } else {
+                now=ReadShow();
+                PublishShow(now);
+                if(c.Session!=now.Session || c.Expired) {Report("stale");return;}
+            }
+            if(c.Kind!=ActionKind.Start && now.On) {
                 dynamic view=show.View;
                 if(c.Kind==ActionKind.Stop) view.Exit();
                 else if(c.Kind==ActionKind.Resume || c.Kind==ActionKind.Move) {
                     bool resume=c.Kind==ActionKind.Resume;
                     if(now.Black!=resume || (resume && now.SlideId!=c.FromId)) {Report("stale");return;}
-                    dynamic slide=doc.Slides.FindBySlideID(c.Id);
+                    dynamic slide;
+                    try {slide=doc.Slides.FindBySlideID(c.Id);}
+                    catch(COMException ex) {
+                        if(OfficeReader.IsBusy(ex))throw;
+                        OrderMismatch();return;
+                    }
                     int number=slide.SlideIndex;
                     if(c.ExpectedNumber!=0 && number!=c.ExpectedNumber) { OrderMismatch();return; }
                     if((int)doc.Slides[number].SlideID!=c.Id || c.Expired) {
@@ -781,40 +872,67 @@ namespace MasterPptHelper
             dynamic source=doc.Slides[index];
             int id=source.SlideID;
             var old=pages[index-1];
-            if(id!=old.Id) {if(order==null) BeginOrder(true);return;}
+            if(id!=old.Id) {BeginOrder();return;}
             Slide updated=reader.Read(source,index,id,old);
             if(sorting || updated.SameContent(old)) return;
-            if((int)source.SlideIndex!=index) {BeginOrder(true);return;}
+            if((int)source.SlideIndex!=index) {BeginOrder();return;}
             pages[index-1]=updated;
             int key=selected;
             Send(()=>{if(Changed!=null) Changed(key,updated);});
         }
-        int EditingSlide()
+        void CheckEditor()
         {
-            try {
-                if((int)doc.Windows.Count==0) return 0;
-                dynamic window=doc.Windows[1];
-                return (int)window.View.Slide.SlideIndex;
-            } catch(COMException) { return 0; }
+            int focus=Volatile.Read(ref focusVersion);
+            // Losing Helper focus need not mean that a PowerPoint edit is in
+            // progress. Another app or a slide show can be in the foreground.
+            bool active=!helperActive && (!Marshal.IsComObject((object)app) || StartupPreview.EditorForeground());
+            if(!active && !editing && !masterView && checkedFocus==focus)return;
+            dynamic windows=doc.Windows;
+            if((int)windows.Count==0) {checkedFocus=focus;return;}
+            if(PendingStart!=null)return;
+            dynamic window=windows[1];
+            editorWindow=window;
+            int view=window.ViewType;
+            masterView=view==2 || view==12;
+            Status(ContentStatus());
+            if(saved && !fullScan) {checkedFocus=focus;editing=active;return;}
+            if(PendingStart!=null)return;
+            int index=0;
+            if(!masterView) {
+                // Sorter, notes and transient view switches can have no current slide.
+                try {index=window.View.Slide.SlideIndex;}
+                catch(COMException ex) {if(OfficeReader.IsBusy(ex))throw;}
+            }
+            if(edit!=index)QueueSlide(edit);
+            edit=index;
+            QueueSlide(index);
+            editing=active;
+            checkedFocus=focus;
         }
         void Poll()
         {
-            // Leave the STA free for confirmation instead of starting a slow document scan.
+            if(!workQueue.IsEmpty)return;
+            // Give slide transitions priority over document and content reads.
             if(transitionTimer.IsEnabled && transition.ElapsedMilliseconds<150)return;
             var time=DateTime.UtcNow;
             if(time>=nextDocs) {
                 if(load!=null)load.Operation="Discover";
                 Discover();
+                if(!workQueue.IsEmpty)return;
                 if(sorting)nextDocs=DateTime.UtcNow.AddMilliseconds(1300);
             }
             if(doc==null) {if(checking)CheckNextBatch();return;}
             if(startingRead) {StartRead();return;}
             if(time>=nextLive || (pendingRead!=null && pendingRead.IsCompleted)) {
-                nextLive=time.AddMilliseconds(135);
                 if(load!=null)load.Operation="ReadShow";
                 PublishShow(ReadShow());
+                nextLive=DateTime.UtcNow.AddMilliseconds(135);
+                if(!workQueue.IsEmpty)return;
+            }
+            if(time>=nextDocument || (pendingRead!=null && pendingRead.IsCompleted)) {
                 if(load!=null)load.Operation="Saved";
                 bool clean=(int)doc.Saved==-1;
+                if(PendingStart!=null)return;
                 if(clean && !saved) {Load();return;}
                 if(pendingRead!=null) {
                     saved=clean;
@@ -822,72 +940,53 @@ namespace MasterPptHelper
                     else {load.Operation="waiting-file";Status("loading");}
                     return;
                 }
-                if(load!=null)load.Operation="Slides.Count";
                 int size=doc.Slides.Count;
-                bool dirtyTransition=!clean && saved;
-                if(dirtyTransition) {
-                    scan=0;nextOrder=time.AddMilliseconds(550);
+                if(!workQueue.IsEmpty)return;
+                if(!clean && saved) {
+                    checkedFocus=Volatile.Read(ref focusVersion)-1;
+                    nextEdit=DateTime.MinValue;
+                    liveReadPending=last.On && last.Index>0;
                 }
                 saved=clean;
-                if((order==null?pages.Count:order.Length)!=size) BeginOrder(true,size);
-                if(!saved && !sorting && localLoaded && (dirtyTransition || backgroundCheck)) {
-                    bool inMaster=InMasterView();
-                    if(dirtyTransition || masterView!=inMaster) {
-                        CheckLayout(inMaster);
-                        Status(ContentStatus());
-                    }
-                } else if(dirtyTransition)Status(ContentStatus());
-                if(status=="retry" || status=="busy")Status(ContentStatus());
-                // Slow Office calls may already have consumed the entire polling
-                // interval. Leave time for slide IDs between successive polls.
-                if(sorting)nextLive=DateTime.UtcNow.AddMilliseconds(135);
+                if((sorting?order.Length:pages.Count)!=size)BeginOrder(size);
+                nextDocument=DateTime.UtcNow.AddMilliseconds(400);
+                Status(ContentStatus());
             }
             if(pendingRead!=null || !workQueue.IsEmpty)return;
             if(sorting) { ReadOrder();return; }
             if(cachedVersion==null && layout!=null && !layout.Active && time>=nextVersion)
                 TryReadVersion();
-            if(!masterView && time>=nextEdit && (!saved || !localLoaded)) {
-                int index=EditingSlide();
-                if(index!=edit && edit>0) urgent.Enqueue(edit);
-                edit=index;
-                // A large table can take longer than the polling interval. Leave time
-                // after the read for new slides, reordering and the background scan.
-                try { if(index>0) UpdateSlide(index); }
-                finally { nextEdit=DateTime.UtcNow.AddMilliseconds(160); }
-                if(last.On && last.Index>0 && last.Index!=index && last.Index<=pages.Count &&
-                    pages[last.Index-1].Id!=last.SlideId && order==null) BeginOrder(true);
-                if(index>0) return;
+            if(commandBars==null && saved && !last.On && cachedVersion!=null && Marshal.IsComObject((object)app)) {
+                try {commandBars=app.CommandBars;} catch(COMException) { }
             }
-            if(urgent.Count>0 && !sorting) {UpdateSlide(urgent.Dequeue());return;}
-            if(liveReadPending) {UpdateSlide(last.Index);return;}
-            if(order!=null) {ReadOrder();return;}
-            if((!saved || !localLoaded) && time>=nextOrder) { BeginOrder(false);return; }
-            if((!saved || !localLoaded) && time>=nextSections) {
-                nextSections=time.AddSeconds(5);
-                reader.RefreshSections(doc);
-                if(sorting)return;
-                bool changed=false;
-                for(int i=0;i<pages.Count;i++) {
-                    var loc=reader.Location(i+1);
-                    var s=pages[i];
-                    if(loc.Name==s.Section && loc.Key==s.SectionKey)continue;
-                    pages[i]=s.At(i+1,loc.Key,loc.Name);changed=true;
-                }
-                if(changed)PublishPages();
-            }
-            if((!saved || !localLoaded) && time>=nextScan && pages.Count!=0) {
-                // Slow only the background sweep during a show. Editing, explicit
-                // requests and initial COM-only loading keep their usual cadence.
-                bool firstPass=!backgroundCheck && scan<pages.Count;
-                nextScan=time.AddMilliseconds(last.On && localLoaded
-                    ? (firstPass?500:1500) : (firstPass?100:480));
-                int n=(scan % pages.Count)+1;
-                if(masterView || n!=edit) UpdateSlide(n);
+            // A failed read stays queued. A newly published live slide supersedes
+            // an older automatic read, but never an explicit operator selection.
+            if(urgent.Count>0) {
+                UpdateSlide(urgent.Peek());
                 if(!sorting) {
-                    scan++;
-                    if(scan==pages.Count) Status(ContentStatus());
-                    else if(status=="sync")PublishProgress();
+                    int completed=urgent.Dequeue();
+                    if(completed==edit)nextEdit=DateTime.UtcNow.AddMilliseconds(650);
                 }
+                return;
+            }
+            if(liveReadPending) {
+                try {UpdateSlide(last.Index);}
+                catch {liveReadPending=last.On;throw;}
+                return;
+            }
+            // When focus returns, finish the last edit once. Pointer activity in
+            // Helper never schedules Office work. Recheck an open master until exit.
+            if(time>=nextEdit) {
+                CheckEditor();
+                nextEdit=DateTime.UtcNow.AddMilliseconds(650);
+                if(!workQueue.IsEmpty || urgent.Count>0)return;
+            }
+            if(fullScan && time>=nextScan) {
+                UpdateSlide(scan+1);
+                if(sorting)return;
+                nextScan=time.AddMilliseconds(last.On?500:100);
+                if(++scan>=pages.Count)fullScan=false;
+                Status(ContentStatus());
             }
         }
     }

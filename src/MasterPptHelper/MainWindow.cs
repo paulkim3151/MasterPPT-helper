@@ -109,6 +109,8 @@ namespace MasterPptHelper
             };
             if(connect) {
                 bridge=createBridge==null ? new PowerPointBridge(Window.Dispatcher) : createBridge(Window.Dispatcher);
+                Window.Activated+=delegate {bridge.SetHelperActive(true);};
+                Window.Deactivated+=delegate {bridge.SetHelperActive(false);};
                 bridge.Documents+=ShowDocuments;
                 bridge.Loading+=ShowLoading;
                 bridge.Preview+=ShowPreview;
@@ -368,6 +370,13 @@ namespace MasterPptHelper
             if(code=="outsideShow") {
                 Message(T("선택한 장이 PowerPoint 쇼 범위에 없습니다. 범위 안의 장을 선택하세요.",
                     "Slide outside the PowerPoint show range. Select a slide in the show."));
+            } else if(code=="startDone" || code=="startSent") {
+                UpdateStatus();
+            } else if(code=="startTimeout") {
+                Message(T("PowerPoint 응답이 늦어 쇼 시작을 취소했습니다. 다시 시도하세요.",
+                    "PowerPoint took too long. Start cancelled. Please try again."));
+            } else if(code=="closeMaster") {
+                Message(T("마스터 보기를 닫고 쇼를 시작하세요.","Close Master View before starting the show."));
             } else if(code=="startFailed") {
                 Message(T("선택한 장에서 시작할 수 없습니다. PowerPoint 편집 창을 확인하세요.",
                     "Cannot start from this slide. Check the PowerPoint editing window."));
@@ -428,14 +437,19 @@ namespace MasterPptHelper
                 Txt("Connection").Text=T("문서 확인 중","Checking presentations");
                 return;
             }
-            Txt("Help").Text=toastText!=""?toastText:
+            Txt("Help").Text=bridge!=null && bridge.PendingStart!=null ?
+                T("PowerPoint에서 쇼 시작 준비 중   ·   Esc  취소","Preparing the show in PowerPoint   ·   Esc  Cancel") :
+                toastText!=""?toastText:
                 WaitingForSlides?LoadingShortcuts():
                 T("← →  이전·다음      B  블랙      숫자 + Enter  이동      Ctrl+F  검색      ","← →  Navigate      B  Black      Number + Enter  Go      Ctrl+F  Search      ")+
                 (Model.Digits!="" || Model.Query!="" || search.IsKeyboardFocusWithin ? T("Esc  취소","Esc  Cancel") :
                     l.On?T("Esc  쇼 종료","Esc  End show"):T("F5  쇼 시작","F5  Start show"));
-            string state=status=="ready"?T("연결됨","Connected"):status=="loading"?T("불러오는 중","Loading"):
+            Txt("Connection").ToolTip=status=="dirty" ? T("편집·선택·송출한 장을 자동 반영합니다. 전체 가사는 저장하거나 새로 고침하면 반영됩니다.",
+                "Edited, selected and live slides update automatically. Save or refresh to update all lyrics.") : null;
+            string state=bridge!=null && (bridge.PendingStart!=null || bridge.SendingStart)?T("쇼 시작 중","Starting show"):
+                status=="ready"?T("연결됨","Connected"):status=="loading"?T("불러오는 중","Loading"):
                 status=="master"?T("연결됨 · 마스터 편집 중","Connected · Editing master"):
-                status=="watch"?T("연결됨 · 변경 확인 중","Connected · Checking changes"):
+                status=="dirty"?T("연결됨 · 미저장","Connected · Unsaved"):
                 status=="sync"?T("동기화 중","Syncing"):status=="busy"?T("응답 대기","Busy"):T("재연결 중","Reconnecting");
             if(progress!=null && !WaitingForSlides) {
                 // Keep existing cards and controls available during refresh.
@@ -534,6 +548,11 @@ namespace MasterPptHelper
         void UpdateStatus()
         {
             var m=Model;var deck=m.Deck;var live=m.Live;
+            var start=bridge==null?null:bridge.PendingStart;
+            if(start!=null && (live.On || m.Target==null || m.Target.Key!=start.Document ||
+                m.FocusNumber!=start.ExpectedNumber || deck.At(m.FocusNumber)==null || deck.At(m.FocusNumber).Id!=start.Id)) {
+                bridge.CancelStart();start=null;
+            }
             bool has=deck.Slides.Count>0;
             bool loaded=m.Target!=null;
             Txt("PickHint").Text=early!=null?Path.GetFileName(early.FileName):T("열린 PowerPoint 문서 선택","Select an open PowerPoint file");
@@ -566,10 +585,13 @@ namespace MasterPptHelper
                     T("열린 문서가 위 목록에 나타납니다.","Open presentations appear in the list above.");
                 Visible("Retry",!finding && !loading && !checking);
             }
-            Btn("StartStop").IsEnabled=early==null && loaded && (has || live.On);
+            bool sending=!live.On && bridge!=null && bridge.SendingStart;
+            Btn("StartStop").IsEnabled=early==null && loaded && (has || live.On) && !sending;
             Visible("StartSpinner",!live.On && !Btn("StartStop").IsEnabled &&
                 (finding || checking || loading || early!=null));
-            ButtonText("StartStop",live.On?T("쇼 종료   Esc","End show   Esc"):T("쇼 시작   F5","Start show   F5"));
+            ButtonText("StartStop",live.On?T("쇼 종료   Esc","End show   Esc"):
+                sending?T("쇼 시작 중","Starting show"):
+                start!=null?T("시작 취소   Esc","Cancel   Esc"):T("쇼 시작   F5","Start show   F5"));
             Btn("StartStop").Background=Color(live.On?"#432A33":"#61E3B5");
             Btn("StartStop").Foreground=Color(live.On?"#FFBFBE":"#0A2620");
             Btn("StartStop").BorderBrush=Color(live.On?"#774554":"#61E3B5");

@@ -34,7 +34,7 @@ namespace MasterPptHelper
             if(Model.Live.On)return UpdateState.Presenting;
             if(Model.Target!=null) {
                 var state=bridge.UpdateAvailability;
-                if(state==UpdateState.Ready && status!="ready" && status!="watch" && status!="master")return UpdateState.Unknown;
+                if(state==UpdateState.Ready && status!="ready" && status!="dirty" && status!="master")return UpdateState.Unknown;
                 return state;
             }
             if(DateTime.UtcNow>=nextProcessCheck) {
@@ -57,6 +57,8 @@ namespace MasterPptHelper
             Click("About",ShowAbout);
             if(bridge==null)return; // Test windows and startup probes never check the network.
             updateTimer.Tick+=delegate {
+                var start=bridge.PendingStart;
+                if(start!=null && start.Expired && CancelStart())Notify(start.Document,"startTimeout");
                 if(displayedProgress!=CurrentProgress())Footer();
                 RefreshUpdates();
                 if(!CanDownload(UpdateContext()))return;
@@ -137,6 +139,10 @@ namespace MasterPptHelper
             var sync=CurrentProgress();
             string hint=state==UpdateState.Loading ? T("PowerPoint 문서를 불러오는 중입니다.","Loading the PowerPoint presentation.") :
                 state==UpdateState.Presenting ? T("송출 중에는 다운로드와 설치를 보류합니다.","Downloads and installation are paused during a show.") :
+                state==UpdateState.Unknown && bridge!=null && bridge.PendingStart!=null ?
+                    T("쇼 시작을 준비하고 있습니다. 메인 창에서 Esc로 취소할 수 있습니다.","Preparing the show. Press Esc in the main window to cancel.") :
+                state==UpdateState.Unknown && Model.Target!=null && (status=="ready" || status=="dirty" || status=="master" || status=="busy") ?
+                    T("PowerPoint의 쇼 상태 응답을 기다리고 있습니다.","Waiting for PowerPoint to report the show status.") :
                 state==UpdateState.Unknown ? T("PowerPoint 쇼 상태를 확인할 수 없습니다.","PowerPoint show status is unknown.") :
                 state==UpdateState.Syncing ? T("동기화 중에는 설치를 보류합니다.","Installation is paused while syncing.") :
                 elevated ? T("설치하려면 일반 권한으로 실행하세요.","Run without elevation to install.") : "";
