@@ -1,7 +1,7 @@
 #!/bin/sh
 # Check the index even for files staged with git add -f. Treat renames as
 # delete + add so removing a document is allowed and its new name is checked.
-for ext in ppt pptx pptm pps ppsx ppsm pot potx potm xls xlsx xlsm xlsb xlt xltx xltm dpapi pfx p12 key pem
+for ext in ppt pptx pptm pps ppsx ppsm pot potx potm xls xlsx xlsm xlsb xlt xltx xltm dpapi p8 pfx p12 key pem
 do
     set -- "$@" ":(glob,icase)**/*.$ext"
 done

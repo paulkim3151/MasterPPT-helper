@@ -30,6 +30,8 @@
 
 ## 서명 키
 
+새 PC를 추가하거나 개인키를 백업할 때는 [서명 키 내보내기·가져오기 및 검증](signing-key.md)을 따른다. 스크립트의 디지털 서명 오류 해결 방법도 이 문서에서 확인할 수 있다.
+
 공개키는 `src/MasterPptHelper/UpdatePublicKey.xml`로 EXE에 내장한다. RSA 3072비트와 SHA-256으로 JSON 원본 바이트에 서명한다. 이 서명은 Helper가 확인하는 배포 서명이며 Windows Authenticode 인증서는 별개다.
 
 **`.codex-work/signing/update-key.dpapi`를 지우지 않는다.** 현재 Windows 사용자 프로필의 DPAPI로 암호화되어 있다. 이 파일과 Windows 사용자 프로필의 복구 수단을 함께 보호한다. 암호화된 파일만 다른 PC로 복사해서는 서명 키를 복구할 수 없다. 현재 키를 잃으면 기존 설치본에 보내는 업데이트에 서명할 수 없고 새 공개키를 넣은 EXE를 수동 배포해야 한다. `tools/New-UpdateKey.ps1`은 최초 키 발급용이다.

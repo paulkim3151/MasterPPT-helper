@@ -6,6 +6,7 @@ PowerPoint 예배 가사 송출을 위한 Windows 도구. MasterPPT 문서의 �
 
 - C# · WPF · .NET Framework 4.8 · PowerPoint 데스크톱 버전
 - 빌드 `.\build.ps1` → `.codex-work\release\MasterPPT.Helper.exe`
+- [다른 PC에서 업데이트 서명 키 가져오기](docs/signing-key.md)
 - PPT·Excel 원본은 로컬에만 보관
 - 커밋 전 검사 `git config --local core.hooksPath .githooks`
 
