@@ -528,9 +528,9 @@
       <Button x:Name="ZoomIn" Width="34" Height="35" Padding="0" FontSize="17" Content="+"/>
      </StackPanel>
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-      <Button x:Name="Add"/>
-      <Button x:Name="First" Margin="7,0,0,0"/>
-      <Button x:Name="Opening" Margin="7,0,0,0"/>
+      <Button x:Name="Add" Padding="9,7"/>
+      <Button x:Name="First" Padding="9,7" Margin="7,0,0,0"/>
+      <Button x:Name="Opening" Padding="9,7" Margin="7,0,0,0"/>
      </StackPanel>
     </DockPanel>
     <ScrollViewer x:Name="PartStrip" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="110" Focusable="False">

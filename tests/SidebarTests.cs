@@ -52,7 +52,10 @@ namespace MasterPptHelper
                 Click(v,"UiLang");
                 JsonFile.Write(path,settings);
                 Render(v,"sidebar-small",853,392);
-                Check(column.ActualWidth==233 && settings.SidebarWidth==344,"small window clamps without replacing preference");
+                // Layout rounding can shift both the window and the sidebar by a fraction of a DIP.
+                double scale=VisualTreeHelper.GetDpi(root).DpiScaleX;
+                Check(Math.Round((root.ActualWidth-column.ActualWidth)*scale)==Math.Round(620*scale) &&
+                    settings.SidebarWidth==344,"small window clamps without replacing preference");
                 foreach(var name in new[]{"SidebarSplitter","Opening","LanguageLabel","LanguageMenu","ZoomIn","Black","Board"})
                     Check(InFrame(root,(FrameworkElement)v.Window.FindName(name)),name+" fits at small size");
                 Click(v,"UiLang");
