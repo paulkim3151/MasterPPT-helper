@@ -655,7 +655,7 @@ namespace MasterPptHelper
                 var button=(Button)parts.Children[i];
                 bool here=active && live.Index>=p.Number && live.Index<p.Number+p.PartTotal;
                 if(highlightsOnly && (button.FontWeight==FontWeights.Bold)==here)continue;
-                button.Content=p.PartLabel;
+                button.Content=p.PartButtonLabel;
                 button.Foreground=Color(here?"#79F0C5":"#BBC8DB");
                 button.Background=Color(here?"#123A30":"#1B2535");
                 button.BorderBrush=Color(here?"#49CDA2":"#2C384A");

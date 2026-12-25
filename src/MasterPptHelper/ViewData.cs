@@ -124,7 +124,7 @@ namespace MasterPptHelper
     internal sealed class CardRow
     {
         static readonly Dictionary<string,string> startColors=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase) {
-            {"V","#7BC5FF"},{"C","#C5A7FF"},{"B","#FF9F8F"},
+            {"V","#7BC5FF"},{"PC","#F5D76E"},{"C","#C5A7FF"},{"B","#FF9F8F"},
             {"BA","#FFBC79"},{"BB","#62DFE5"},{"T","#F899D2"}
         };
         static string StartColor(string code)
@@ -136,7 +136,7 @@ namespace MasterPptHelper
         }
         static string BandLabel(string label)
         {
-            // Expand only short codes. Preserve Bridge A/B, Tag and custom labels.
+            // Expand only single-letter codes. Keep full names and custom labels.
             if(label=="" || !label.Skip(1).All(char.IsDigit))return label;
             string suffix=label.Length>1?" "+label.Substring(1):"";
             switch(char.ToUpperInvariant(label[0])) {

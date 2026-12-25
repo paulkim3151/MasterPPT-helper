@@ -137,8 +137,8 @@ namespace MasterPptHelper
                 v.ApplyChange(1,slides[5]);
                 Check(card(1).StartsPart && card(6).StartsPart,"restored start markers after edit");
 
-                var codes=new[]{"V1","C12","B1","BA1","BB2","T1","Coda"};
-                var names=new[]{"Verse 1","Chorus 12","Bridge 1","Bridge A1","Bridge B2","Tag 1","Coda"};
+                var codes=new[]{"V1","PC1","C12","PC12","B1","BA1","BB2","T1","Coda","PC"};
+                var names=new[]{"Verse 1","Pre-Chorus 1","Chorus 12","Pre-Chorus 12","Bridge 1","Bridge A1","Bridge B2","Tag 1","Coda","Pre-Chorus"};
                 v.LoadPages(1,codes.Select((code,i)=>{
                     var slide=SampleSlide(i+1);
                     slide.Tags["PART"]=code;
@@ -146,12 +146,20 @@ namespace MasterPptHelper
                 }).ToList());
                 Check(board.Items.Cast<CardRow>().SelectMany(r=>r.Cards).Select(c=>c.Part).SequenceEqual(names),
                     "card footers expand numbered parts and preserve custom names");
+                Check(card(2).StartColor==card(4).StartColor && card(2).StartColor!=card(3).StartColor &&
+                    card(2).StartColor!=card(9).StartColor,"pre-chorus has a distinct start icon");
                 var narrow=CardRow.Build(v.Model,1,10,900).Cards;
                 Check(narrow.All(c=>c.StackBand) && narrow.Select(c=>c.Part).SequenceEqual(names),
                     "narrow cards keep full part names on a separate line");
-                Check(((WrapPanel)v.Window.FindName("Parts")).Children.Cast<Button>().Select(b=>b.Content.ToString())
-                    .SequenceEqual(new[]{"V1","C12","B1","Bridge A1","Bridge B2","Tag 1","Coda"}),
-                    "expanded card labels do not change the shortcut buttons");
+                buttons=((WrapPanel)v.Window.FindName("Parts")).Children.Cast<Button>().ToArray();
+                Check(buttons.Select(b=>b.Content.ToString())
+                    .SequenceEqual(new[]{"V1","PC1","C12","PC12","B1","Bridge A1","Bridge B2","Tag 1","Coda","PC"}),
+                    "pre-chorus shortcuts keep the original PC codes");
+                v.ShowPlayback(1,OnAir(v.Model.Deck,2));
+                Check(buttons[1].Content.ToString()=="PC1" && buttons[1].FontWeight==FontWeights.Bold &&
+                    buttons[2].FontWeight!=FontWeights.Bold && card(2).TipHeading.EndsWith("Pre-Chorus 1") &&
+                    ((TextBlock)v.Window.FindName("LiveDetail")).Text=="Pre-Chorus 1   "+v.Model.LiveSong.Display(false),
+                    "active PC shortcut stays short while the tooltip and live label show Pre-Chorus");
             } finally {v.Window.Close();}
         }
         static void PunctuationSearch()
@@ -314,6 +322,7 @@ namespace MasterPptHelper
                 var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 Console.WriteLine("Client "+(IntPtr.Size*8)+"-bit CLR "+Environment.Version+" "+System.Globalization.CultureInfo.CurrentCulture.Name);
                 if(args.Length==1 && args[0]=="--compat") { Compatibility();app.Shutdown();return 0; }
+                if(args.Length==1 && args[0]=="--parts") { PartButtons();app.Shutdown();return 0; }
                 if(args.Length==2 && args[0]=="--office-master") { OfficeMaster(args[1]);app.Shutdown();return 0; }
                 if(args.Length==1 && args[0]=="--updates") { UpdateTests();app.Shutdown();return 0; }
                 if(args.Length==2 && args[0]=="--package") { VerifyPackage(args[1]);app.Shutdown();return 0; }

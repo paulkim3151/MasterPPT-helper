@@ -217,12 +217,21 @@ namespace MasterPptHelper
         public int PartPage { get { return Words.Number(Get("PART_PAGE")); } }
         public int PartTotal { get { return Words.Number(Get("PART_TOTAL")); } }
         public bool PartStart { get { return Part!="" && PartPage==1 && Occurrence>0 && PartTotal>0; } }
-        public string PartLabel
+        public string PartButtonLabel
         {
             get {
                 string label=Part;
                 if(Regex.IsMatch(label,@"^B[AB][1-9][0-9]*$"))return "Bridge "+label.Substring(1);
                 if(Regex.IsMatch(label,@"^T[1-9][0-9]*$"))return "Tag "+label.Substring(1);
+                return label;
+            }
+        }
+        public string PartLabel
+        {
+            get {
+                string label=PartButtonLabel;
+                if(label=="PC")return "Pre-Chorus";
+                if(Regex.IsMatch(label,@"^PC[1-9][0-9]*$"))return "Pre-Chorus "+label.Substring(2);
                 return label;
             }
         }
